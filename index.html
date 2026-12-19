@@ -1,0 +1,2808 @@
+<!DOCTYPE html>
+<html lang="uk" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Megane III 1.5 dCi — Трекер ТО</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20512%20512'%3E%3Crect%20width='512'%20height='512'%20rx='112'%20fill='%230f172a'/%3E%3Cpath%20d='M112%20346%20A172%20172%200%201%201%20378%20134'%20fill='none'%20stroke='%2338bdf8'%20stroke-width='28'%20stroke-linecap='round'/%3E%3Cpath%20d='M378%20134%20A172%20172%200%200%201%20400%20346'%20fill='none'%20stroke='%23f59e0b'%20stroke-width='28'%20stroke-linecap='round'/%3E%3Ctext%20x='256'%20y='310'%20text-anchor='middle'%20font-family='sans-serif'%20font-weight='800'%20font-size='120'%20fill='%23f8fafc'%3EM3%3C/text%3E%3C/svg%3E" />
+
+  <!-- Миттєве застосування теми до рендеру -->
+  <script>
+    (function () {
+      try {
+        var savedTheme = localStorage.getItem('m3_theme');
+        var isDark = savedTheme ? savedTheme === 'dark' : true;
+        document.documentElement.classList.toggle('dark', isDark);
+        var metaTheme = document.querySelector('meta[name="theme-color"]');
+        if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0f172a' : '#f8fafc');
+      } catch (e) {}
+    })();
+  </script>
+
+  <!-- Tailwind CSS Play CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            cockpit: {
+              950: '#070b14',
+              900: '#0b1120',
+              850: '#111827',
+              800: '#162032',
+              700: '#1e293b'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Chart.js + SheetJS + Alpine.js (усі URL закешовані в sw.js) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js"></script>
+  <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.15.12/dist/cdn.min.js"></script>
+
+  <style>
+    [x-cloak] { display: none !important; }
+    html { -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      padding-bottom: calc(4.75rem + env(safe-area-inset-bottom));
+    }
+    .tab-bar-safe {
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .num-tabular {
+      font-variant-numeric: tabular-nums;
+    }
+    /* Тонкий скрол для горизонтальних підвкладок */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+
+<body class="bg-slate-100 text-slate-900 dark:bg-cockpit-950 dark:text-slate-100 min-h-screen transition-colors duration-200">
+
+<div x-data="trackerApp()" x-init="init()" x-cloak class="max-w-xl mx-auto min-h-screen flex flex-col">
+
+  <!-- Верхня панель борткомп'ютера -->
+  <header class="sticky top-0 z-30 backdrop-blur-md bg-white/90 dark:bg-cockpit-900/90 border-b border-slate-200 dark:border-slate-800 px-4 py-3">
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-blue-700 text-white flex items-center justify-center font-extrabold text-sm shadow-md shadow-sky-500/20 shrink-0">
+          M3
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm font-bold tracking-tight truncate" x-text="car.brandModel"></h1>
+          <div class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+            <span class="font-mono font-semibold text-sky-600 dark:text-sky-400" x-text="car.plate || 'XX0000XX'"></span>
+            <span>•</span>
+            <span class="num-tabular font-semibold" x-text="formatKm(car.mileage) + ' км'"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <!-- Індикатор офлайн/онлайн -->
+        <span
+          class="px-2 py-0.5 rounded-full text-[10px] font-semibold border"
+          :class="isOnline
+            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+            : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'"
+          x-text="isOnline ? 'Онлайн' : 'Офлайн'"
+        ></span>
+
+        <!-- Швидкий перемикач теми -->
+        <button
+          @click="toggleTheme()"
+          type="button"
+          class="p-2 rounded-xl bg-slate-100 dark:bg-cockpit-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-cockpit-700 transition"
+          :title="theme === 'dark' ? 'Світла тема' : 'Темна тема'"
+        >
+          <svg x-show="theme === 'dark'" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <svg x-show="theme === 'light'" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Сповіщення Toast -->
+  <div
+    x-show="toast.show"
+    x-transition.opacity.duration.200ms
+    class="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm px-4 py-2.5 rounded-xl shadow-lg border text-xs font-semibold flex items-center justify-between gap-2"
+    :class="{
+      'bg-emerald-950/95 text-emerald-200 border-emerald-700': toast.type === 'success',
+      'bg-rose-950/95 text-rose-200 border-rose-700': toast.type === 'error',
+      'bg-slate-900/95 text-sky-200 border-sky-700': toast.type === 'info'
+    }"
+  >
+    <span x-text="toast.message"></span>
+    <button @click="toast.show = false" class="opacity-70 hover:opacity-100">✕</button>
+  </div>
+
+  <!-- Основний контент вкладок -->
+  <main class="flex-1 px-3.5 py-4 space-y-4">
+
+    <!-- ==================== ВКЛАДКА 1: ДАШБОРД ==================== -->
+    <section x-show="activeTab === 'dashboard'" class="space-y-4">
+
+      <!-- Компактна картка авто -->
+      <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0 space-y-1">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-400 text-[10px] font-bold uppercase tracking-wider" x-text="car.year + ' р.в.'"></span>
+              <span class="text-xs text-slate-500 dark:text-slate-400 truncate" x-text="car.engine"></span>
+            </div>
+            <h2 class="text-base font-bold leading-snug" x-text="car.brandModel"></h2>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs">
+              <span class="inline-flex items-center gap-1 font-mono font-semibold bg-slate-100 dark:bg-cockpit-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                <span class="text-slate-400 text-[10px]">№</span>
+                <span x-text="car.plate"></span>
+              </span>
+              <span class="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                VIN: <span class="text-slate-700 dark:text-slate-300" x-text="car.vin"></span>
+              </span>
+            </div>
+          </div>
+
+          <button
+            @click="switchTab('more'); switchMoreTab('settings')"
+            type="button"
+            class="p-2 rounded-xl bg-slate-100 dark:bg-cockpit-800 text-slate-600 dark:text-slate-300 hover:text-sky-500 transition shrink-0"
+            title="Редагувати дані авто"
+          >
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Швидке оновлення поточного пробігу -->
+      <div class="rounded-2xl bg-gradient-to-br from-slate-900 to-cockpit-800 dark:from-cockpit-900 dark:to-cockpit-800 text-white border border-slate-800 p-4 shadow-md">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-sky-400">Одометр / Поточний пробіг</span>
+          <span class="text-[11px] text-slate-400">Оновлено: <span x-text="formatDate(car.mileageUpdatedAt)"></span></span>
+        </div>
+        <form @submit.prevent="updateMileage()" class="flex items-center gap-2">
+          <div class="relative flex-1">
+            <input
+              type="number"
+              inputmode="numeric"
+              min="1"
+              step="1"
+              x-model="quickMileage"
+              placeholder="Пробіг у км"
+              class="w-full rounded-xl bg-slate-950/70 border border-slate-700 focus:border-sky-500 focus:ring-1 focus:ring-sky-500 outline-none px-3.5 py-2.5 pr-10 text-lg font-bold num-tabular text-white"
+            />
+            <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-semibold">км</span>
+          </div>
+          <button
+            type="submit"
+            class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-95 text-slate-950 font-bold text-sm transition shrink-0"
+          >
+            Оновити
+          </button>
+        </form>
+      </div>
+
+      <!-- Зведені KPI-картки -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="col-span-2 rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-3.5 flex items-center justify-between">
+          <div>
+            <div class="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">Загальні витрати</div>
+            <div class="text-2xl font-extrabold num-tabular mt-0.5 text-slate-900 dark:text-white" x-text="formatMoney(kpi.total) + ' ₴'"></div>
+          </div>
+          <div class="text-right">
+            <div class="text-[11px] text-slate-500 dark:text-slate-400">Вартість 1 км</div>
+            <div class="text-sm font-bold num-tabular text-amber-500" x-text="formatMoney(kpi.costPerKm) + ' ₴/км'"></div>
+            <div class="text-[10px] text-slate-400" x-text="'за ' + formatKm(kpi.spanKm) + ' км'"></div>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-3.5">
+          <div class="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">Запчастини</div>
+          <div class="text-base font-bold num-tabular mt-1 text-sky-600 dark:text-sky-400" x-text="formatMoney(kpi.parts) + ' ₴'"></div>
+        </div>
+
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-3.5">
+          <div class="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">Робота СТО</div>
+          <div class="text-base font-bold num-tabular mt-1 text-amber-600 dark:text-amber-400" x-text="formatMoney(kpi.work) + ' ₴'"></div>
+        </div>
+
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-3.5 flex items-center justify-between">
+          <div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">Записів ТО</div>
+            <div class="text-lg font-extrabold num-tabular mt-0.5" x-text="kpi.count"></div>
+          </div>
+          <button @click="switchTab('log')" class="text-xs font-semibold text-sky-500 hover:underline">Журнал →</button>
+        </div>
+
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-3.5 flex items-center justify-between">
+          <div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">Фото чеків</div>
+            <div class="text-lg font-extrabold num-tabular mt-0.5" x-text="photoCount"></div>
+          </div>
+          <button @click="openLogModal(null)" class="text-xs font-semibold text-emerald-500 hover:underline">+ ТО</button>
+        </div>
+      </div>
+
+      <!-- Блок «Найближчі нагадування» -->
+      <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full" :class="dashboardAlerts.length ? 'bg-rose-500 animate-pulse' : 'bg-emerald-500'"></span>
+            Найближчі нагадування
+          </h3>
+          <span class="text-xs font-semibold text-slate-500 dark:text-slate-400" x-text="dashboardAlerts.length + ' подій'"></span>
+        </div>
+
+        <template x-if="dashboardAlerts.length === 0">
+          <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-3 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+            Усе за регламентом! Прострочених або найближчих робіт наразі немає.
+          </div>
+        </template>
+
+        <div class="space-y-2">
+          <template x-for="alert in dashboardAlerts" :key="alert.uid">
+            <button
+              @click="alert.actionTab === 'more_reminders' ? (switchTab('more'), switchMoreTab('reminders')) : switchTab(alert.actionTab)"
+              type="button"
+              class="w-full text-left rounded-xl p-3 border transition flex items-center justify-between gap-3"
+              :class="alert.level === 'red'
+                ? 'bg-rose-500/10 border-rose-500/25 hover:bg-rose-500/15'
+                : 'bg-amber-500/10 border-amber-500/25 hover:bg-amber-500/15'"
+            >
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span
+                    class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded"
+                    :class="alert.level === 'red' ? 'bg-rose-500 text-white' : 'bg-amber-500 text-slate-950'"
+                    x-text="alert.source"
+                  ></span>
+                  <span class="text-xs font-bold truncate" x-text="alert.title"></span>
+                </div>
+                <div class="text-[11px] mt-1 font-medium"
+                  :class="alert.level === 'red' ? 'text-rose-600 dark:text-rose-300' : 'text-amber-700 dark:text-amber-300'"
+                  x-text="alert.detail">
+                </div>
+              </div>
+              <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          </template>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== ВКЛАДКА 2: РЕГЛАМЕНТ ==================== -->
+    <section x-show="activeTab === 'reglament'" class="space-y-3.5">
+
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold">Регламент обслуговування</h2>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Подвійний тригер: пробіг АБО час (що настане раніше)</p>
+        </div>
+        <button
+          @click="openRegModal(null)"
+          type="button"
+          class="px-3 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs shrink-0 transition"
+        >
+          + Робота
+        </button>
+      </div>
+
+      <!-- Фільтри статусів -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <button @click="regFilter = 'all'" type="button"
+          class="px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition"
+          :class="regFilter === 'all' ? 'bg-sky-500 text-slate-950 border-sky-500' : 'bg-white dark:bg-cockpit-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'">
+          Усі (<span x-text="evaluatedReglament.length"></span>)
+        </button>
+        <button @click="regFilter = 'overdue'" type="button"
+          class="px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition"
+          :class="regFilter === 'overdue' ? 'bg-rose-500 text-white border-rose-500' : 'bg-white dark:bg-cockpit-900 border-slate-200 dark:border-slate-800 text-rose-500'">
+          Прострочено (<span x-text="evaluatedReglament.filter(r => r.status === 'overdue').length"></span>)
+        </button>
+        <button @click="regFilter = 'soon'" type="button"
+          class="px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition"
+          :class="regFilter === 'soon' ? 'bg-amber-500 text-slate-950 border-amber-500' : 'bg-white dark:bg-cockpit-900 border-slate-200 dark:border-slate-800 text-amber-500'">
+          Скоро (<span x-text="evaluatedReglament.filter(r => r.status === 'soon').length"></span>)
+        </button>
+        <button @click="regFilter = 'ok'" type="button"
+          class="px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition"
+          :class="regFilter === 'ok' ? 'bg-emerald-500 text-slate-950 border-emerald-500' : 'bg-white dark:bg-cockpit-900 border-slate-200 dark:border-slate-800 text-emerald-500'">
+          OK (<span x-text="evaluatedReglament.filter(r => r.status === 'ok').length"></span>)
+        </button>
+      </div>
+
+      <!-- Список регламентних робіт -->
+      <div class="space-y-2.5">
+        <template x-for="item in filteredReglament" :key="item.id">
+          <div
+            class="rounded-2xl bg-white dark:bg-cockpit-900 border p-3.5 shadow-sm border-l-4 space-y-2.5"
+            :class="{
+              'border-slate-200 dark:border-slate-800 border-l-rose-500': item.status === 'overdue',
+              'border-slate-200 dark:border-slate-800 border-l-amber-500': item.status === 'soon' || item.status === 'unknown',
+              'border-slate-200 dark:border-slate-800 border-l-emerald-500': item.status === 'ok'
+            }"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                  <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase"
+                    :class="{
+                      'bg-rose-500/15 text-rose-500': item.status === 'overdue',
+                      'bg-amber-500/15 text-amber-500': item.status === 'soon' || item.status === 'unknown',
+                      'bg-emerald-500/15 text-emerald-500': item.status === 'ok'
+                    }"
+                    x-text="item.statusLabel">
+                  </span>
+                  <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-cockpit-800 text-slate-600 dark:text-slate-300" x-text="item.category"></span>
+                  <span x-show="item.triggerReason" class="text-[10px] text-slate-400" x-text="'• ' + item.triggerReason"></span>
+                </div>
+                <h3 class="text-sm font-bold leading-snug" x-text="item.name"></h3>
+              </div>
+
+              <button
+                @click="openRegModal(item)"
+                type="button"
+                class="p-1.5 rounded-lg text-slate-400 hover:text-sky-500 hover:bg-slate-100 dark:hover:bg-cockpit-800 shrink-0"
+                title="Налаштувати інтервал"
+              >
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                </svg>
+              </button>
+            </div>
+
+            <!-- Сітка залишків: Пробіг і Час -->
+            <div class="grid grid-cols-2 gap-2 text-xs bg-slate-50 dark:bg-cockpit-950/60 rounded-xl p-2.5 border border-slate-100 dark:border-slate-800/80">
+              <div>
+                <div class="text-[10px] text-slate-400">За пробігом (кожні <span x-text="formatKm(item.intervalKm)"></span> км)</div>
+                <div class="font-bold num-tabular mt-0.5"
+                  :class="item.kmLeft !== null && item.kmLeft <= 0 ? 'text-rose-500' : (item.kmLeft !== null && item.kmLeft <= 1000 ? 'text-amber-500' : 'text-slate-800 dark:text-slate-200')">
+                  <span x-text="item.kmLeft === null ? 'Не вказано' : (item.kmLeft <= 0 ? 'Простр. ' + formatKm(Math.abs(item.kmLeft)) + ' км' : 'Залишок: ' + formatKm(item.kmLeft) + ' км')"></span>
+                </div>
+                <div class="text-[10px] text-slate-500 mt-0.5">
+                  Ост: <span x-text="formatKm(item.lastKm)"></span> → Наст: <span x-text="formatKm(item.nextKm)"></span>
+                </div>
+              </div>
+
+              <div>
+                <div class="text-[10px] text-slate-400">За часом (кожні <span x-text="item.intervalMonths"></span> міс.)</div>
+                <div class="font-bold num-tabular mt-0.5"
+                  :class="item.daysLeft !== null && item.daysLeft <= 0 ? 'text-rose-500' : (item.daysLeft !== null && item.daysLeft <= 30 ? 'text-amber-500' : 'text-slate-800 dark:text-slate-200')">
+                  <span x-text="item.daysLeft === null ? 'Не вказано' : (item.daysLeft <= 0 ? 'Простр. ' + Math.abs(item.daysLeft) + ' дн.' : 'Залишок: ' + item.daysLeft + ' дн.')"></span>
+                </div>
+                <div class="text-[10px] text-slate-500 mt-0.5">
+                  Ост: <span x-text="formatDate(item.lastDate)"></span> → <span x-text="formatDate(item.nextDateIso)"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- OEM і примітка + кнопка Виконано -->
+            <div class="flex items-end justify-between gap-2 pt-0.5">
+              <div class="min-w-0 space-y-1 text-[11px]">
+                <div x-show="item.oem" class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-slate-400">OEM:</span>
+                  <button
+                    @click="copyCode(item.oem)"
+                    type="button"
+                    class="font-mono font-semibold text-sky-600 dark:text-sky-400 bg-sky-500/10 px-1.5 py-0.5 rounded hover:bg-sky-500/20 text-left truncate max-w-[210px]"
+                    title="Натисни, щоб скопіювати"
+                    x-text="item.oem"
+                  ></button>
+                </div>
+                <p x-show="item.note" class="text-slate-500 dark:text-slate-400 leading-snug" x-text="item.note"></p>
+              </div>
+
+              <button
+                @click="openCompleteReg(item)"
+                type="button"
+                class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold text-xs shrink-0 transition"
+              >
+                ✓ Виконано
+              </button>
+            </div>
+          </div>
+        </template>
+      </div>
+    </section>
+
+    <!-- ==================== ВКЛАДКА 3: ЖУРНАЛ ТО ==================== -->
+    <section x-show="activeTab === 'log'" class="space-y-3.5">
+
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold">Журнал обслуговування</h2>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Історія ТО, акти та фотоархів чеків</p>
+        </div>
+        <button
+          @click="openLogModal(null)"
+          type="button"
+          class="px-3 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs shrink-0 transition"
+        >
+          + Додати ТО
+        </button>
+      </div>
+
+      <!-- Пошук -->
+      <div class="relative">
+        <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </svg>
+        <input
+          type="search"
+          x-model="logSearch"
+          placeholder="Пошук за описом, СТО, № акту, артикулом..."
+          class="w-full rounded-xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 focus:border-sky-500 outline-none pl-10 pr-3 py-2.5 text-xs"
+        />
+      </div>
+
+      <!-- Фільтр за категорією -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <template x-for="cat in ['Усі', 'ТО', 'ГРМ / ТО', 'Трансмісія', 'Підвіска', 'Інше']" :key="cat">
+          <button
+            @click="logCategoryFilter = cat"
+            type="button"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition"
+            :class="logCategoryFilter === cat
+              ? 'bg-sky-500 text-slate-950 border-sky-500'
+              : 'bg-white dark:bg-cockpit-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'"
+            x-text="cat"
+          ></button>
+        </template>
+      </div>
+
+      <!-- Порожній результат -->
+      <template x-if="sortedFilteredLogs.length === 0">
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-6 text-center text-xs text-slate-500">
+          Записів за вашим запитом не знайдено.
+        </div>
+      </template>
+
+      <!-- Картки журналу -->
+      <div class="space-y-3">
+        <template x-for="entry in sortedFilteredLogs" :key="entry.id">
+          <article class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-xs font-extrabold num-tabular text-sky-600 dark:text-sky-400" x-text="formatDate(entry.date)"></span>
+                <span class="text-slate-300 dark:text-slate-700">•</span>
+                <span class="text-xs font-bold num-tabular" x-text="formatKm(entry.mileage) + ' км'"></span>
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-cockpit-800 text-slate-700 dark:text-slate-300" x-text="entry.category"></span>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-sm font-extrabold num-tabular" x-text="formatMoney(Number(entry.workCost || 0) + Number(entry.partsCost || 0)) + ' ₴'"></div>
+              </div>
+            </div>
+
+            <div class="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span class="font-semibold text-slate-700 dark:text-slate-300" x-text="entry.service || 'Сервіс не вказано'"></span>
+              <span x-show="entry.docNumber && entry.docNumber !== '—'" class="font-mono text-[11px]" x-text="'№ ' + entry.docNumber"></span>
+            </div>
+
+            <p class="text-xs leading-relaxed text-slate-800 dark:text-slate-200" x-text="entry.description"></p>
+
+            <!-- Деталізація цін та коментар -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] border-t border-slate-100 dark:border-slate-800/80">
+              <div class="flex items-center gap-3 text-slate-500 dark:text-slate-400 num-tabular">
+                <span>Запчастини: <strong class="text-slate-700 dark:text-slate-200" x-text="formatMoney(entry.partsCost) + ' ₴'"></strong></span>
+                <span>Робота: <strong class="text-slate-700 dark:text-slate-200" x-text="formatMoney(entry.workCost) + ' ₴'"></strong></span>
+              </div>
+              <button
+                @click="openLogModal(entry)"
+                type="button"
+                class="text-sky-500 font-semibold hover:underline"
+              >
+                Редагувати
+              </button>
+            </div>
+
+            <p x-show="entry.comment" class="text-[11px] italic text-slate-500 dark:text-slate-400" x-text="entry.comment"></p>
+
+            <!-- Мініатюри прикріплених фото чеків з IndexedDB -->
+            <div x-show="getPhotosForLog(entry.id).length > 0" class="flex flex-wrap gap-2 pt-1">
+              <template x-for="ph in getPhotosForLog(entry.id)" :key="ph.id">
+                <button
+                  @click="openLightbox(ph.dataUrl, entry.description + ' (' + formatDate(entry.date) + ')')"
+                  type="button"
+                  class="relative w-14 h-14 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-sky-500 transition"
+                >
+                  <img :src="ph.dataUrl" alt="Фото чеку" class="w-full h-full object-cover" />
+                </button>
+              </template>
+            </div>
+          </article>
+        </template>
+      </div>
+    </section>
+
+    <!-- ==================== LIGHTBOX ДЛЯ ФОТО ЧЕКІВ ==================== -->
+    <div
+      x-show="lightbox.open"
+      x-transition.opacity
+      @keydown.escape.window="lightbox.open = false"
+      class="fixed inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-4"
+    >
+      <button
+        @click="lightbox.open = false"
+        type="button"
+        class="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center text-lg font-bold"
+      >
+        ✕
+      </button>
+      <img :src="lightbox.src" alt="Чек" class="max-h-[80vh] max-w-full object-contain rounded-xl shadow-2xl" />
+      <p x-show="lightbox.caption" x-text="lightbox.caption" class="mt-3 text-xs text-slate-300 text-center max-w-md"></p>
+    </div>
+
+    <!-- ==================== ВКЛАДКА 4: АНАЛІТИКА ==================== -->
+    <section x-show="activeTab === 'analytics'" class="space-y-4">
+
+      <div>
+        <h2 class="text-base font-bold">Аналітика витрат</h2>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400">Динаміка з накопиченням, категорії та структура чеку</p>
+      </div>
+
+      <!-- Фільтр періоду -->
+      <div class="space-y-2">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <template x-for="opt in [
+            { id: 'all', label: 'Весь час' },
+            { id: 'year', label: 'Рік' },
+            { id: 'quarter', label: 'Квартал' },
+            { id: 'month', label: 'Місяць' },
+            { id: 'custom', label: 'Діапазон' }
+          ]" :key="opt.id">
+            <button
+              @click="analyticsPeriod = opt.id; $nextTick(() => renderAnalyticsCharts())"
+              type="button"
+              class="px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition"
+              :class="analyticsPeriod === opt.id
+                ? 'bg-sky-500 text-slate-950 border-sky-500'
+                : 'bg-white dark:bg-cockpit-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'"
+              x-text="opt.label"
+            ></button>
+          </template>
+        </div>
+
+        <div x-show="analyticsPeriod === 'custom'" class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-1">Від дати</label>
+            <input type="date" x-model="customFrom" @change="$nextTick(() => renderAnalyticsCharts())"
+              class="w-full rounded-xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-1">До дати</label>
+            <input type="date" x-model="customTo" @change="$nextTick(() => renderAnalyticsCharts())"
+              class="w-full rounded-xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Зведення за період -->
+      <div class="grid grid-cols-3 gap-2">
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-3">
+          <div class="text-[10px] text-slate-400 uppercase font-semibold">Разом</div>
+          <div class="text-sm font-extrabold num-tabular mt-0.5" x-text="formatMoney(analyticsSummary.total) + ' ₴'"></div>
+        </div>
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-3">
+          <div class="text-[10px] text-slate-400 uppercase font-semibold">Запчастини</div>
+          <div class="text-sm font-bold num-tabular text-sky-500 mt-0.5" x-text="formatMoney(analyticsSummary.parts) + ' ₴'"></div>
+        </div>
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-3">
+          <div class="text-[10px] text-slate-400 uppercase font-semibold">Робота</div>
+          <div class="text-sm font-bold num-tabular text-amber-500 mt-0.5" x-text="formatMoney(analyticsSummary.work) + ' ₴'"></div>
+        </div>
+      </div>
+
+      <!-- Порожній стан якщо за період 0 витрат -->
+      <template x-if="analyticsSummary.periods.length === 0">
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-6 text-center text-xs text-slate-500">
+          За обраний період платних витрат у журналі не знайдено.
+        </div>
+      </template>
+
+      <div x-show="analyticsSummary.periods.length > 0" class="space-y-4">
+        <!-- Графік 1: Підсумок з накопиченням -->
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-3">Витрати по періодах та з накопиченням</h3>
+          <div class="h-56 relative">
+            <canvas id="chartCumulative"></canvas>
+          </div>
+        </div>
+
+        <!-- Графіки 2 і 3: Категорії + Робота/Запчастини -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">За категоріями</h3>
+            <div class="h-52 relative">
+              <canvas id="chartCategories"></canvas>
+            </div>
+          </div>
+
+          <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Запчастини / Робота</h3>
+            <div class="h-52 relative">
+              <canvas id="chartPartsLabor"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Таблиця витрат з накопиченням -->
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-100 dark:border-slate-800 text-xs font-bold">Таблиця витрат з накопиченням (грн)</div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left num-tabular">
+              <thead class="bg-slate-50 dark:bg-cockpit-950/70 text-[10px] uppercase text-slate-400">
+                <tr>
+                  <th class="px-3 py-2">Період</th>
+                  <th class="px-3 py-2 text-right">Робота</th>
+                  <th class="px-3 py-2 text-right">Запчастини</th>
+                  <th class="px-3 py-2 text-right">Разом</th>
+                  <th class="px-3 py-2 text-right">Накопичено</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                <template x-for="row in analyticsSummary.periods" :key="row.period">
+                  <tr>
+                    <td class="px-3 py-2 font-semibold" x-text="row.period"></td>
+                    <td class="px-3 py-2 text-right text-slate-500" x-text="formatMoney(row.work)"></td>
+                    <td class="px-3 py-2 text-right text-slate-500" x-text="formatMoney(row.parts)"></td>
+                    <td class="px-3 py-2 text-right font-bold" x-text="formatMoney(row.total)"></td>
+                    <td class="px-3 py-2 text-right font-bold text-amber-500" x-text="formatMoney(row.cumulative)"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Таблиця категорій -->
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-100 dark:border-slate-800 text-xs font-bold">Частка за категоріями</div>
+          <div class="divide-y divide-slate-100 dark:divide-slate-800">
+            <template x-for="cat in analyticsSummary.categories" :key="cat.name">
+              <div class="px-4 py-2.5 flex items-center justify-between text-xs">
+                <span class="font-semibold" x-text="cat.name"></span>
+                <div class="flex items-center gap-3 num-tabular">
+                  <span class="text-slate-400" x-text="cat.share.toFixed(1) + '%'"></span>
+                  <span class="font-bold" x-text="formatMoney(cat.amount) + ' ₴'"></span>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== ВКЛАДКА 5: ЩЕ (ХАБ РОЗДІЛІВ) ==================== -->
+    <section x-show="activeTab === 'more'" class="space-y-4">
+
+      <!-- Перемикач підрозділів -->
+      <div class="grid grid-cols-4 gap-1.5 bg-slate-200/70 dark:bg-cockpit-900 p-1 rounded-2xl border border-slate-200 dark:border-slate-800">
+        <button @click="switchMoreTab('dpf')" type="button"
+          class="py-2 rounded-xl text-[11px] font-bold transition"
+          :class="moreTab === 'dpf' ? 'bg-white dark:bg-cockpit-800 text-sky-600 dark:text-sky-400 shadow-sm' : 'text-slate-500'">
+          DPF
+        </button>
+        <button @click="switchMoreTab('reminders')" type="button"
+          class="relative py-2 rounded-xl text-[11px] font-bold transition"
+          :class="moreTab === 'reminders' ? 'bg-white dark:bg-cockpit-800 text-sky-600 dark:text-sky-400 shadow-sm' : 'text-slate-500'">
+          Події
+          <span x-show="reminderUrgentCount > 0" class="ml-0.5 inline-block w-1.5 h-1.5 rounded-full bg-amber-500 align-top"></span>
+        </button>
+        <button @click="switchMoreTab('oem')" type="button"
+          class="py-2 rounded-xl text-[11px] font-bold transition"
+          :class="moreTab === 'oem' ? 'bg-white dark:bg-cockpit-800 text-sky-600 dark:text-sky-400 shadow-sm' : 'text-slate-500'">
+          OEM-коди
+        </button>
+        <button @click="switchMoreTab('settings')" type="button"
+          class="py-2 rounded-xl text-[11px] font-bold transition"
+          :class="moreTab === 'settings' ? 'bg-white dark:bg-cockpit-800 text-sky-600 dark:text-sky-400 shadow-sm' : 'text-slate-500'">
+          Авто / Бекап
+        </button>
+      </div>
+
+      <!-- ---------- ПІДРОЗДІЛ 1: ДІАГНОСТИКА DPF ---------- -->
+      <div x-show="moreTab === 'dpf'" class="space-y-3.5">
+        <div>
+          <h2 class="text-base font-bold">Діагностика DPF (сажовий фільтр)</h2>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Журнал регенерацій із PyRen / Car Scanner для двигуна K9K</p>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-3">
+            <div class="text-[10px] text-slate-400">Записів</div>
+            <div class="text-base font-extrabold num-tabular" x-text="dpfLogs.length"></div>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-3">
+            <div class="text-[10px] text-slate-400">Сер. інтервал</div>
+            <div class="text-base font-extrabold num-tabular text-emerald-500" x-text="dpfAvgInterval ? formatKm(dpfAvgInterval) + ' км' : '—'"></div>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-3">
+            <div class="text-[10px] text-slate-400">Ост. сажа</div>
+            <div class="text-base font-extrabold num-tabular text-sky-500" x-text="sortedDpfLogs.length ? sortedDpfLogs[0].sootGrams + ' г' : '—'"></div>
+          </div>
+        </div>
+
+        <!-- Графік сажі -->
+        <div x-show="dpfLogs.length > 0" class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Динаміка накопичення сажі</h3>
+          <div class="h-48 relative">
+            <canvas id="chartDpf"></canvas>
+          </div>
+        </div>
+
+        <!-- Форма додавання регенерації -->
+        <form @submit.prevent="addDpfLog()" class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+          <div class="text-xs font-bold">+ Додати замір / регенерацію</div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Дата</label>
+              <input type="date" x-model="dpfForm.date" required class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Пробіг (км)</label>
+              <input type="number" inputmode="numeric" x-model="dpfForm.mileage" :placeholder="car.mileage" required class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Сажа (грам)</label>
+              <input type="number" step="0.1" inputmode="decimal" x-model="dpfForm.sootGrams" placeholder="Напр. 22.5" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Інтервал (км, авто якщо порожньо)</label>
+              <input type="number" inputmode="numeric" x-model="dpfForm.intervalKm" placeholder="Авто" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <select x-model="dpfForm.status" class="rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs">
+              <option value="Успішна">Успішна</option>
+              <option value="Перервана">Перервана</option>
+            </select>
+            <input type="text" x-model="dpfForm.note" placeholder="Примітка (траса/місто)" class="rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition">
+            Зберегти замір DPF
+          </button>
+        </form>
+
+        <!-- Історія DPF -->
+        <div class="space-y-2">
+          <template x-for="d in sortedDpfLogs" :key="d.id">
+            <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-3.5 flex items-center justify-between gap-2 text-xs">
+              <div class="space-y-0.5">
+                <div class="flex items-center gap-2">
+                  <span class="font-bold num-tabular" x-text="formatDate(d.date)"></span>
+                  <span class="text-slate-400">•</span>
+                  <span class="font-bold num-tabular text-sky-500" x-text="formatKm(d.mileage) + ' км'"></span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold"
+                    :class="d.status === 'Успішна' ? 'bg-emerald-500/15 text-emerald-500' : 'bg-rose-500/15 text-rose-500'"
+                    x-text="d.status"></span>
+                </div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400 num-tabular">
+                  Сажа: <strong x-text="d.sootGrams + ' г'"></strong>
+                  <span x-show="d.intervalKm > 0"> • Інтервал: <strong x-text="formatKm(d.intervalKm) + ' км'"></strong></span>
+                  <span x-show="d.note" x-text="' • ' + d.note"></span>
+                </div>
+              </div>
+              <button @click="deleteDpfLog(d.id)" type="button" class="text-rose-500 text-xs font-bold px-2 py-1 hover:bg-rose-500/10 rounded-lg">✕</button>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- ---------- ПІДРОЗДІЛ 2: НАГАДУВАННЯ ЗА ДАТАМИ ---------- -->
+      <div x-show="moreTab === 'reminders'" class="space-y-3.5">
+        <div>
+          <h2 class="text-base font-bold">Нагадування за датами</h2>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">ОСЦПВ, сезонна гума, АКБ та інші події (попередження за 30 та 14 днів)</p>
+        </div>
+
+        <form @submit.prevent="addReminder()" class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+          <div class="text-xs font-bold">+ Додати подію</div>
+          <input type="text" x-model="remForm.title" placeholder="Назва (напр. Поліс ОСЦПВ)" required class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+          <div class="grid grid-cols-2 gap-2">
+            <input type="date" x-model="remForm.date" required class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            <select x-model="remForm.category" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs">
+              <option value="Документи">Документи</option>
+              <option value="Шини">Шини</option>
+              <option value="Сезонне">Сезонне</option>
+              <option value="Інше">Інше</option>
+            </select>
+          </div>
+          <input type="text" x-model="remForm.note" placeholder="Коментар (необов'язково)" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs transition">
+            Додати нагадування
+          </button>
+        </form>
+
+        <div class="space-y-2">
+          <template x-for="r in evaluatedReminders" :key="r.id">
+            <div class="rounded-2xl bg-white dark:bg-cockpit-900 border p-3.5 flex items-center justify-between gap-2 border-l-4"
+              :class="{
+                'border-slate-200 dark:border-slate-800 border-l-rose-500': r.level === 'overdue' || r.level === 'critical',
+                'border-slate-200 dark:border-slate-800 border-l-amber-500': r.level === 'soon',
+                'border-slate-200 dark:border-slate-800 border-l-emerald-500': r.level === 'ok'
+              }">
+              <div class="min-w-0 space-y-1">
+                <div class="flex items-center gap-2">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-cockpit-800 text-slate-600 dark:text-slate-300" x-text="r.category"></span>
+                  <span class="text-xs font-bold truncate" x-text="r.title"></span>
+                </div>
+                <div class="text-[11px] font-semibold"
+                  :class="{
+                    'text-rose-500': r.level === 'overdue' || r.level === 'critical',
+                    'text-amber-500': r.level === 'soon',
+                    'text-emerald-500': r.level === 'ok'
+                  }">
+                  <span x-text="formatDate(r.date)"></span>
+                  <span> • </span>
+                  <span x-text="r.daysLeft === null ? '' : (r.daysLeft <= 0 ? 'Прострочено на ' + Math.abs(r.daysLeft) + ' дн.' : 'Залишилось ' + r.daysLeft + ' дн.')"></span>
+                </div>
+                <p x-show="r.note" class="text-[11px] text-slate-500 dark:text-slate-400" x-text="r.note"></p>
+              </div>
+              <button @click="deleteReminder(r.id)" type="button" class="text-rose-500 text-xs font-bold px-2 py-1 hover:bg-rose-500/10 rounded-lg shrink-0">✕</button>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- ---------- ПІДРОЗДІЛ 3: БАЗА OEM-КОДІВ ---------- -->
+      <div x-show="moreTab === 'oem'" class="space-y-3.5">
+        <div>
+          <h2 class="text-base font-bold">База OEM-артикулів</h2>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Перевірені номери деталей із твоїх актів. Натисни на код для копіювання.</p>
+        </div>
+
+        <input type="search" x-model="oemSearch" placeholder="Пошук за назвою, кодом або аналогом..."
+          class="w-full rounded-xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-xs outline-none focus:border-sky-500" />
+
+        <form @submit.prevent="addOemCode()" class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+          <div class="text-xs font-bold">+ Додати артикул</div>
+          <div class="grid grid-cols-2 gap-2">
+            <input type="text" x-model="oemForm.name" placeholder="Деталь" required class="rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            <input type="text" x-model="oemForm.code" placeholder="OEM-код" required class="rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs font-mono" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <input type="text" x-model="oemForm.category" placeholder="Категорія" class="rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            <input type="text" x-model="oemForm.analog" placeholder="Аналог / примітка" class="rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+          </div>
+          <button type="submit" class="w-full py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs">Додати в довідник</button>
+        </form>
+
+        <div class="space-y-2">
+          <template x-for="o in filteredOemCodes" :key="o.id">
+            <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-3.5 flex items-center justify-between gap-2">
+              <div class="min-w-0 space-y-1">
+                <div class="flex items-center gap-2">
+                  <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-cockpit-800 text-slate-500 dark:text-slate-300 font-semibold" x-text="o.category"></span>
+                  <span class="text-xs font-bold truncate" x-text="o.name"></span>
+                </div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <button @click="copyCode(o.code)" type="button"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 font-mono text-xs font-bold transition">
+                    <span x-text="o.code"></span>
+                    <span class="text-[10px] font-sans opacity-80">Копіювати</span>
+                  </button>
+                </div>
+                <p x-show="o.analog" class="text-[11px] text-slate-500 dark:text-slate-400" x-text="'Аналог: ' + o.analog"></p>
+              </div>
+              <button @click="deleteOemCode(o.id)" type="button" class="text-rose-500 text-xs font-bold px-2 py-1 hover:bg-rose-500/10 rounded-lg shrink-0">✕</button>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- ---------- ПІДРОЗДІЛ 4: НАЛАШТУВАННЯ АВТО ТА БЕКАП ---------- -->
+      <div x-show="moreTab === 'settings'" class="space-y-4">
+
+        <!-- Профіль авто (тільки localStorage) -->
+        <form @submit.prevent="saveCarProfile()" class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+          <div>
+            <h2 class="text-sm font-bold">Профіль автомобіля</h2>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Зберігається лише локально на твоєму пристрої (не потрапляє в код на GitHub).</p>
+          </div>
+          <div class="space-y-2">
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Марка та модель</label>
+              <input type="text" x-model="carForm.brandModel" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-1">Рік випуску</label>
+                <input type="number" x-model="carForm.year" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+              </div>
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-1">Держномер</label>
+                <input type="text" x-model="carForm.plate" placeholder="AA0000AA" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs font-mono uppercase" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Двигун</label>
+              <input type="text" x-model="carForm.engine" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">VIN-код</label>
+              <input type="text" x-model="carForm.vin" placeholder="VF1..." class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs font-mono uppercase" />
+            </div>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs transition">
+            Зберегти профіль авто
+          </button>
+        </form>
+
+        <!-- Оформлення -->
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between">
+          <div>
+            <div class="text-xs font-bold">Тема оформлення</div>
+            <div class="text-[11px] text-slate-500" x-text="theme === 'dark' ? 'Темна (борткомп\'ютер)' : 'Світла (денна)'"></div>
+          </div>
+          <button @click="toggleTheme()" type="button" class="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-cockpit-800 text-xs font-bold">
+            Змінити тему
+          </button>
+        </div>
+
+        <!-- Експорт / Імпорт -->
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+          <div class="text-sm font-bold">Резервне копіювання та експорт</div>
+          <div class="grid grid-cols-1 gap-2">
+            <button @click="backupModal.open = true" type="button"
+              class="w-full py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition">
+              Експорт повного бекапу (JSON)
+            </button>
+            <div class="grid grid-cols-2 gap-2">
+              <button @click="exportXlsx()" type="button"
+                class="py-2.5 px-3 rounded-xl bg-slate-100 dark:bg-cockpit-800 hover:bg-slate-200 dark:hover:bg-cockpit-700 font-bold text-xs transition">
+                Експорт XLSX
+              </button>
+              <button @click="exportCsv()" type="button"
+                class="py-2.5 px-3 rounded-xl bg-slate-100 dark:bg-cockpit-800 hover:bg-slate-200 dark:hover:bg-cockpit-700 font-bold text-xs transition">
+                Експорт CSV (BOM)
+              </button>
+            </div>
+            <label class="w-full py-2.5 px-3 rounded-xl border border-dashed border-sky-500/50 bg-sky-500/5 hover:bg-sky-500/10 text-sky-600 dark:text-sky-400 font-bold text-xs text-center cursor-pointer transition">
+              <span>Імпорт із JSON або XLSX</span>
+              <input type="file" accept=".json,.xlsx,.xls" @change="handleImportFile($event)" class="hidden" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Скидання -->
+        <div class="rounded-2xl bg-rose-500/5 border border-rose-500/20 p-4 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-bold text-rose-500">Скидання бази</div>
+            <div class="text-[11px] text-slate-500">Поверне початкові дані з Excel та очистить фото</div>
+          </div>
+          <button @click="resetAllData()" type="button" class="px-3 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs shrink-0">
+            Скинути
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== МОДАЛЬНІ ВІКНА ==================== -->
+
+    <!-- 1. Діалог «Виконано» для Регламенту -->
+    <div x-show="completeChoiceModal.open" x-transition.opacity class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+      <div @click.away="completeChoiceModal.open = false" class="w-full max-w-md rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-2xl">
+        <div class="text-sm font-bold">Відмітити виконання роботи</div>
+        <p class="text-xs text-slate-500 dark:text-slate-400" x-text="completeChoiceModal.regItem ? completeChoiceModal.regItem.name : ''"></p>
+        <div class="space-y-2 pt-1">
+          <button @click="proceedToLogFromReg()" type="button" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">
+            Записати в Журнал ТО та оновити регламент
+          </button>
+          <button @click="quickResetRegOnly()" type="button" class="w-full py-2.5 rounded-xl bg-slate-100 dark:bg-cockpit-800 hover:bg-slate-200 dark:hover:bg-cockpit-700 font-bold text-xs">
+            Оновити дату/пробіг без запису в журнал
+          </button>
+          <button @click="completeChoiceModal.open = false" type="button" class="w-full py-2 text-xs text-slate-400 font-semibold">
+            Скасувати
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Модалка Редагування / Додавання Регламенту -->
+    <div x-show="regModal.open" x-transition.opacity class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+      <div class="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-2xl">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold" x-text="regModal.isNew ? 'Нова регламентна робота' : 'Редагувати регламент'"></h3>
+          <button @click="regModal.open = false" type="button" class="text-slate-400 hover:text-slate-200 font-bold">✕</button>
+        </div>
+
+        <form @submit.prevent="saveRegModal()" class="space-y-2.5">
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-1">Назва роботи</label>
+            <input type="text" x-model="regModal.form.name" required class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Категорія</label>
+              <select x-model="regModal.form.category" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-2 py-2 text-xs">
+                <option value="ТО">ТО</option>
+                <option value="ГРМ / ТО">ГРМ / ТО</option>
+                <option value="Трансмісія">Трансмісія</option>
+                <option value="Підвіска">Підвіска</option>
+                <option value="Інше">Інше</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Інтервал (км)</label>
+              <input type="number" inputmode="numeric" x-model="regModal.form.intervalKm" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-2.5 py-2 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Інтервал (міс.)</label>
+              <input type="number" inputmode="numeric" x-model="regModal.form.intervalMonths" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-2.5 py-2 text-xs" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Остання заміна (км)</label>
+              <input type="number" inputmode="numeric" x-model="regModal.form.lastKm" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Остання заміна (дата)</label>
+              <input type="date" x-model="regModal.form.lastDate" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-1">OEM-артикул / аналог</label>
+            <input type="text" x-model="regModal.form.oem" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs font-mono" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-1">Примітка / допуск</label>
+            <textarea rows="2" x-model="regModal.form.note" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs"></textarea>
+          </div>
+          <div class="flex items-center gap-2 pt-1">
+            <button x-show="!regModal.isNew" @click="deleteRegItem(regModal.form.id)" type="button" class="px-3 py-2.5 rounded-xl bg-rose-500/15 text-rose-500 font-bold text-xs">
+              Видалити
+            </button>
+            <button type="submit" class="flex-1 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs">
+              Зберегти
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- 3. Модалка Додавання / Редагування Запису Журналу + Фото чеків -->
+    <div x-show="logModal.open" x-transition.opacity class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+      <div class="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-2xl">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold" x-text="logModal.isNew ? 'Новий запис у журналі ТО' : 'Редагувати запис ТО'"></h3>
+          <button @click="logModal.open = false" type="button" class="text-slate-400 hover:text-slate-200 font-bold">✕</button>
+        </div>
+
+        <form @submit.prevent="saveLogModal()" class="space-y-2.5">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Дата</label>
+              <input type="date" x-model="logModal.form.date" required class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Пробіг (км)</label>
+              <input type="number" inputmode="numeric" x-model="logModal.form.mileage" required class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Категорія</label>
+              <select x-model="logModal.form.category" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-2.5 py-2 text-xs">
+                <option value="ТО">ТО</option>
+                <option value="ГРМ / ТО">ГРМ / ТО</option>
+                <option value="Трансмісія">Трансмісія</option>
+                <option value="Підвіска">Підвіска</option>
+                <option value="Інше">Інше</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">№ Акта / Наряд-замовлення</label>
+              <input type="text" x-model="logModal.form.docNumber" placeholder="ФО-..." class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-1">СТО / Постачальник</label>
+            <input type="text" x-model="logModal.form.service" placeholder="Назва СТО або магазину" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+          </div>
+
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-1">Опис робіт та матеріалів (артикули)</label>
+            <textarea rows="3" x-model="logModal.form.description" required placeholder="Що зроблено, які фільтри/олива..." class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs"></textarea>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Запчастини (грн)</label>
+              <input type="number" step="0.01" min="0" inputmode="decimal" x-model="logModal.form.partsCost" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Робота СТО (грн)</label>
+              <input type="number" step="0.01" min="0" inputmode="decimal" x-model="logModal.form.workCost" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-1">Коментар</label>
+            <input type="text" x-model="logModal.form.comment" placeholder="Сервісна книга, рекомендації майстра..." class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" />
+          </div>
+
+          <!-- Фотоархів чеків -->
+          <div class="rounded-xl bg-slate-50 dark:bg-cockpit-950 border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold">Фото чеків / наряд-замовлень</span>
+              <span class="text-[10px] text-slate-400">Автостиснення ≤1200px</span>
+            </div>
+
+            <label class="block w-full py-2 px-3 rounded-xl border border-dashed border-sky-500/50 text-center text-xs font-semibold text-sky-500 cursor-pointer hover:bg-sky-500/10">
+              <span x-text="logModal.compressing ? 'Стиснення фото...' : '+ Зробити фото / Обрати з галереї'"></span>
+              <input type="file" accept="image/*" multiple @change="handlePhotoUpload($event)" class="hidden" />
+            </label>
+
+            <!-- Вже збережені фото (при редагуванні) -->
+            <div x-show="!logModal.isNew && getPhotosForLog(logModal.form.id).length > 0" class="flex flex-wrap gap-2">
+              <template x-for="ph in getPhotosForLog(logModal.form.id)" :key="ph.id">
+                <div class="relative w-16 h-16 rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700">
+                  <img :src="ph.dataUrl" class="w-full h-full object-cover" />
+                  <button @click="deleteSavedPhoto(ph.id)" type="button" class="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-bold">✕</button>
+                </div>
+              </template>
+            </div>
+
+            <!-- Нові підготовлені фото -->
+            <div x-show="logModal.pendingPhotos.length > 0" class="flex flex-wrap gap-2">
+              <template x-for="p in logModal.pendingPhotos" :key="p.id">
+                <div class="relative w-16 h-16 rounded-lg overflow-hidden border-2 border-emerald-500">
+                  <img :src="p.dataUrl" class="w-full h-full object-cover" />
+                  <button @click="removePendingPhoto(p.id)" type="button" class="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-bold">✕</button>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 pt-1">
+            <button x-show="!logModal.isNew" @click="deleteLogEntry(logModal.form.id)" type="button" class="px-3 py-2.5 rounded-xl bg-rose-500/15 text-rose-500 font-bold text-xs">
+              Видалити
+            </button>
+            <button type="submit" :disabled="logModal.compressing" class="flex-1 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-bold text-xs">
+              Зберегти запис
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- 4. Модалка вибору формату JSON-бекапу -->
+    <div x-show="backupModal.open" x-transition.opacity class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+      <div @click.away="backupModal.open = false" class="w-full max-w-md rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-2xl">
+        <h3 class="text-sm font-bold">Експорт резервної копії (JSON)</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400">
+          У твоєму фотоархіві зараз <strong x-text="photoCount"></strong> фото. Обери варіант бекапу:
+        </p>
+        <div class="space-y-2">
+          <button @click="exportJson(true)" type="button" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">
+            Повний бекап: дані + фото чеків
+          </button>
+          <button @click="exportJson(false)" type="button" class="w-full py-2.5 rounded-xl bg-slate-100 dark:bg-cockpit-800 hover:bg-slate-200 dark:hover:bg-cockpit-700 font-bold text-xs">
+            Тільки табличні дані (без фото)
+          </button>
+          <button @click="backupModal.open = false" type="button" class="w-full py-2 text-xs text-slate-400 font-semibold">
+            Скасувати
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Нижня фіксована навігація (рівно 5 вкладок) -->
+  <nav class="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-cockpit-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 tab-bar-safe">
+    <div class="max-w-xl mx-auto grid grid-cols-5 h-16">
+      <!-- 1. Дашборд -->
+      <button @click="switchTab('dashboard')" type="button" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition"
+        :class="activeTab === 'dashboard' ? 'text-sky-600 dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'">
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+        </svg>
+        <span>Дашборд</span>
+      </button>
+
+      <!-- 2. Регламент -->
+      <button @click="switchTab('reglament')" type="button" class="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition"
+        :class="activeTab === 'reglament' ? 'text-sky-600 dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'">
+        <div class="relative">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+          </svg>
+          <span
+            x-show="urgentCount > 0"
+            x-text="urgentCount"
+            class="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center"
+          ></span>
+        </div>
+        <span>Регламент</span>
+      </button>
+
+      <!-- 3. Журнал -->
+      <button @click="switchTab('log')" type="button" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition"
+        :class="activeTab === 'log' ? 'text-sky-600 dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'">
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+        </svg>
+        <span>Журнал</span>
+      </button>
+
+      <!-- 4. Аналітика -->
+      <button @click="switchTab('analytics')" type="button" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition"
+        :class="activeTab === 'analytics' ? 'text-sky-600 dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'">
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+        </svg>
+        <span>Аналітика</span>
+      </button>
+
+      <!-- 5. Ще -->
+      <button @click="switchTab('more')" type="button" class="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition"
+        :class="activeTab === 'more' ? 'text-sky-600 dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'">
+        <div class="relative">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+          <span
+            x-show="reminderUrgentCount > 0"
+            class="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-amber-500"
+          ></span>
+        </div>
+        <span>Ще</span>
+      </button>
+    </div>
+  </nav>
+
+</div>
+
+<script>
+  // ============================================================================
+  // 1. РЕЄСТРАЦІЯ SERVICE WORKER (відносний шлях ./sw.js для GitHub Pages)
+  // ============================================================================
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js', { scope: './' })
+        .catch((err) => console.warn('SW registration skipped/failed:', err));
+    });
+  }
+
+  // Екземпляри Chart.js зберігаємо поза реактивним проксі Alpine
+  const chartInstances = {};
+
+  // ============================================================================
+  // 2. INDEXEDDB ДЛЯ ФОТОАРХІВУ ЧЕКІВ + СТИСНЕННЯ ЧЕРЕЗ CANVAS
+  // ============================================================================
+  const PhotoDB = {
+    dbName: 'megane3_photos_db',
+    storeName: 'photos',
+    version: 1,
+    _open() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) return reject(new Error('IndexedDB не підтримується'));
+        const req = indexedDB.open(this.dbName, this.version);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(this.storeName)) {
+            const store = db.createObjectStore(this.storeName, { keyPath: 'id' });
+            store.createIndex('logId', 'logId', { unique: false });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    },
+    async getAll() {
+      const db = await this._open();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(this.storeName, 'readonly');
+        const req = tx.objectStore(this.storeName).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+    },
+    async put(photo) {
+      const db = await this._open();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(this.storeName, 'readwrite');
+        tx.objectStore(this.storeName).put(photo);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+    },
+    async delete(id) {
+      const db = await this._open();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(this.storeName, 'readwrite');
+        tx.objectStore(this.storeName).delete(id);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+    },
+    async deleteByLogId(logId) {
+      const all = await this.getAll();
+      const targets = all.filter((p) => p.logId === logId);
+      for (const p of targets) {
+        await this.delete(p.id);
+      }
+    },
+    async clear() {
+      const db = await this._open();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(this.storeName, 'readwrite');
+        tx.objectStore(this.storeName).clear();
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+  };
+
+  function compressImageToJpeg(file, maxWidth = 1200, quality = 0.7) {
+    return new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxWidth) {
+            h = Math.round((h * maxWidth) / w);
+            w = maxWidth;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          URL.revokeObjectURL(objectUrl);
+          resolve({
+            dataUrl,
+            width: w,
+            height: h,
+            sizeBytes: Math.round((dataUrl.length * 3) / 4)
+          });
+        } catch (err) {
+          URL.revokeObjectURL(objectUrl);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('Не вдалося прочитати зображення'));
+      };
+      img.src = objectUrl;
+    });
+  }
+
+  // ============================================================================
+  // 3. ДОПОМІЖНІ ФУНКЦІЇ ДАТ ТА ЧИСЕЛ (БЕЗ ЧАСОВОГО ЗСУВУ)
+  // ============================================================================
+  function parseLocalDate(isoStr) {
+    if (!isoStr || typeof isoStr !== 'string') return null;
+    const parts = isoStr.slice(0, 10).split('-').map(Number);
+    if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return null;
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+  }
+
+  function addMonthsToIso(isoStr, months) {
+    const dt = parseLocalDate(isoStr);
+    const m = Number(months);
+    if (!dt || !Number.isFinite(m) || m <= 0) return null;
+    const targetMonth = dt.getMonth() + m;
+    const res = new Date(dt.getFullYear(), targetMonth, dt.getDate());
+    if (res.getMonth() !== ((targetMonth % 12) + 12) % 12) {
+      res.setDate(0);
+    }
+    return res;
+  }
+
+  function toIsoDate(dateObj) {
+    if (!dateObj) return '';
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function todayIso() {
+    return toIsoDate(new Date());
+  }
+
+  function daysDiffFromToday(targetDate) {
+    if (!targetDate) return null;
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const target = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate());
+    return Math.round((target - today) / 86400000);
+  }
+
+  function formatUaDate(isoStr) {
+    if (!isoStr) return '—';
+    const parts = isoStr.slice(0, 10).split('-');
+    if (parts.length !== 3) return isoStr;
+    return `${parts[2]}.${parts[1]}.${parts[0]}`;
+  }
+
+  function uaDateToIso(str) {
+    if (!str) return '';
+    const s = String(str).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const m = s.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+    return '';
+  }
+
+  // ============================================================================
+  // 4. ПОЧАТКОВА БАЗА З EXCEL (З ЗАГЛУШКАМИ ПРИВАТНОСТІ ДЛЯ GITHUB)
+  // ============================================================================
+  const STORAGE_KEY = 'megane3_tracker_state_v1';
+
+  const INITIAL_DATA = {
+    car: {
+      brandModel: 'Renault Megane III (K9K 1.5 dCi)',
+      year: 2013,
+      engine: '1.5 dCi K9K (81 кВт / 110 к.с.)',
+      plate: 'XX0000XX',
+      vin: 'VF1XXXXXXXXXXXXXX',
+      mileage: 250127,
+      mileageUpdatedAt: '2025-08-06'
+    },
+    reglament: [
+      {
+        id: 'OIL',
+        name: 'Олива двигуна та масляний фільтр',
+        category: 'ТО',
+        intervalKm: 10000,
+        intervalMonths: 12,
+        lastKm: 250127,
+        lastDate: '2025-08-06',
+        oem: '7711945905 / 110265505R / 8660005021',
+        note: 'Допуск RN0720 (5W-30 C4), ~4.8 л + шайба зливної пробки'
+      },
+      {
+        id: 'AIR',
+        name: 'Фільтр повітряний двигуна',
+        category: 'ТО',
+        intervalKm: 10000,
+        intervalMonths: 12,
+        lastKm: 250127,
+        lastDate: '2025-08-06',
+        oem: '7711945837',
+        note: 'Value+ або аналог (Mahle/Purflux)'
+      },
+      {
+        id: 'CAB',
+        name: 'Фільтр салону',
+        category: 'ТО',
+        intervalKm: 10000,
+        intervalMonths: 12,
+        lastKm: 250127,
+        lastDate: '2025-08-06',
+        oem: '7711945946',
+        note: 'Вугільний або стандартний'
+      },
+      {
+        id: 'FUEL',
+        name: 'Фільтр паливний',
+        category: 'ТО',
+        intervalKm: 20000,
+        intervalMonths: 24,
+        lastKm: 250127,
+        lastDate: '2025-08-06',
+        oem: '164009384R (уточнити по VIN)',
+        note: 'Критично для паливної системи 1.5 dCi'
+      },
+      {
+        id: 'TIMING',
+        name: 'Комплект ременя ГРМ',
+        category: 'ГРМ / ТО',
+        intervalKm: 60000,
+        intervalMonths: 60,
+        lastKm: 243352,
+        lastDate: '2023-09-16',
+        oem: '130C14613R',
+        note: 'На 243 352 км водяна помпа без зауважень'
+      },
+      {
+        id: 'ACC_BELT',
+        name: 'Комплект ременя доп. обладнання',
+        category: 'ГРМ / ТО',
+        intervalKm: 60000,
+        intervalMonths: 60,
+        lastKm: 243352,
+        lastDate: '2023-09-16',
+        oem: '117202495R',
+        note: 'Перевіряти стан ролика та натягувача'
+      },
+      {
+        id: 'GEAR_OIL',
+        name: 'Олива в МКПП',
+        category: 'Трансмісія',
+        intervalKm: 60000,
+        intervalMonths: 60,
+        lastKm: 243586,
+        lastDate: '2023-09-29',
+        oem: '214083 (Total Gear 8 75W-80)',
+        note: '2 л каністра, замінено на АТЛ'
+      },
+      {
+        id: 'BRAKE_FL',
+        name: 'Гальмівна рідина',
+        category: 'Інше',
+        intervalKm: 40000,
+        intervalMonths: 36,
+        lastKm: 198421,
+        lastDate: '2019-12-31',
+        oem: 'DOT 4',
+        note: 'Востаннє замінено у Франції 31.12.2019 — варто перевірити'
+      },
+      {
+        id: 'COOLANT',
+        name: 'Охолоджуюча рідина (антифриз)',
+        category: 'Інше',
+        intervalKm: 60000,
+        intervalMonths: 48,
+        lastKm: null,
+        lastDate: '',
+        oem: 'Glaceol RX Type D',
+        note: 'У наданих актах записів немає — внесіть фактичний пробіг'
+      },
+      {
+        id: 'CLUTCH',
+        name: 'Комплект зчеплення + маховик + вижимний',
+        category: 'Трансмісія',
+        intervalKm: 150000,
+        intervalMonths: 120,
+        lastKm: 250127,
+        lastDate: '2025-05-05',
+        oem: '600 0197 00 (LUK/INA) + EL745740',
+        note: 'Куплено 05.05.2025 разом із заднім сальником колінвала'
+      },
+      {
+        id: 'SH_FRONT',
+        name: 'Амортизатори передні + пильники-відбійники',
+        category: 'Підвіска',
+        intervalKm: 80000,
+        intervalMonths: 84,
+        lastKm: 243751,
+        lastDate: '2023-10-21',
+        oem: '543020008R / 540500006R',
+        note: 'Замінено пару (лівий + правий) 21.10.2023'
+      }
+    ],
+    serviceLog: [
+      {
+        id: 'log_1',
+        date: '2014-04-28',
+        mileage: 28929,
+        category: 'ТО',
+        service: 'Royat Centre Auto (Renault, FR)',
+        docNumber: '—',
+        description: 'Планове ТО (Révision)',
+        workCost: 0,
+        partsCost: 0,
+        comment: 'Сервісна книга стор. 6.12'
+      },
+      {
+        id: 'log_2',
+        date: '2019-12-31',
+        mileage: 198421,
+        category: 'ТО',
+        service: 'AB Services Agent Renault (FR)',
+        docNumber: '—',
+        description: 'Велике ТО: всі фільтри, гальмівна рідина, щітки двірників, ремінь доп. обладнання, шланг датчика тиску турбіни',
+        workCost: 0,
+        partsCost: 0,
+        comment: 'Сервісна книга стор. 6.13'
+      },
+      {
+        id: 'log_3',
+        date: '2021-12-06',
+        mileage: 216803,
+        category: 'ТО',
+        service: 'AB Services Agent Renault (FR)',
+        docNumber: '—',
+        description: 'Заміна оливи + фільтр оливи та салону',
+        workCost: 0,
+        partsCost: 0,
+        comment: 'Сервісна книга стор. 6.14'
+      },
+      {
+        id: 'log_4',
+        date: '2022-05-02',
+        mileage: 234715,
+        category: 'ТО',
+        service: 'AB Services Agent Renault (FR)',
+        docNumber: '—',
+        description: 'Заміна оливи + фільтр оливи та салону; заміна трубок датчика тиску FAP',
+        workCost: 0,
+        partsCost: 0,
+        comment: 'Сервісна книга стор. 6.14'
+      },
+      {
+        id: 'log_5',
+        date: '2023-09-16',
+        mileage: 243352,
+        category: 'ГРМ / ТО',
+        service: 'Галич-Моторс (СТО)',
+        docNumber: 'ФО-К-008041',
+        description: 'Заміна оливи Motrio 5W30 (4.8 л), фільтрів (оливи, пов., салону), прокладки пробки, к-ту ременя ГРМ (130C14613R), к-ту ременя доп. обл. (117202495R).',
+        workCost: 2737.80,
+        partsCost: 8262.20,
+        comment: 'Акт № ФО-К-008041 + Сервісна книга'
+      },
+      {
+        id: 'log_6',
+        date: '2023-09-29',
+        mileage: 243586,
+        category: 'Трансмісія',
+        service: 'АТЛ (Сервісний центр)',
+        docNumber: '450-743272-001',
+        description: 'Зняття/вст. захисту картера, заміна оливи МКПП (Total Gear 8 75W-80 2л), заміна лампи заднього ліхтаря P21/5W Philips',
+        workCost: 590.00,
+        partsCost: 905.00,
+        comment: 'Акт № 450-743272-001 (з ПДВ)'
+      },
+      {
+        id: 'log_7',
+        date: '2023-10-21',
+        mileage: 243751,
+        category: 'Підвіска',
+        service: 'Галич-Моторс (СТО)',
+        docNumber: 'ФО-К-008633',
+        description: 'Заміна передніх амортизаторів (543020008R, 2 шт) та пильників-відбійників (540500006R, 2 шт)',
+        workCost: 1482.00,
+        partsCost: 7437.20,
+        comment: 'Акт № ФО-К-008633 + Сервісна книга'
+      },
+      {
+        id: 'log_8',
+        date: '2025-05-05',
+        mileage: 250127,
+        category: 'Трансмісія',
+        service: 'Магазин автозапчастин',
+        docNumber: 'ФО-060178',
+        description: 'Купівля запчастин: к-т зчеплення + маховик + вижимний LUK/INA (600 0197 00), сальник колінвала задній ELRING (EL745740)',
+        workCost: 0,
+        partsCost: 18830.00,
+        comment: 'Видаткова накладна № ФО-060178 (пробіг орієнтовно)'
+      },
+      {
+        id: 'log_9',
+        date: '2025-08-06',
+        mileage: 250127,
+        category: 'ТО',
+        service: 'Галич-Моторс (СТО)',
+        docNumber: 'ФОМ-К-14202',
+        description: 'Роботи по ТО: заміна оливи, масляного, повітряного, салонного та паливного фільтрів (примітка: шайба в масл. фільтрі)',
+        workCost: 1161.60,
+        partsCost: 0,
+        comment: 'Акт № ФОМ-К-14202 + Сервісна книга'
+      }
+    ],
+    dpfLogs: [],
+    reminders: [
+      { id: 'rem_1', title: 'Страховка (ОСЦПВ)', date: '2027-03-01', category: 'Документи', note: 'Оновити поліс автоцивілки' },
+      { id: 'rem_2', title: 'Заміна гуми (літо/зима)', date: '2027-04-01', category: 'Шини', note: 'Перевірити залишок протектора та балансування' },
+      { id: 'rem_3', title: 'Перевірка акумулятора перед зимою', date: '2027-10-15', category: 'Сезонне', note: 'Навантажувальна вилка + напруга заряду генератора' }
+    ],
+    oemCodes: [
+      { id: 'oem_1', name: 'Олива двигуна 5W-30 C4 (RN0720)', code: '7711945905', category: 'Олива / Рідини', analog: 'Elf Evolution Full-Tech FE / Motrio 5W30 (~4.8 л)' },
+      { id: 'oem_2', name: 'Масляний фільтр (1.5 dCi K9K)', code: '8660005021', category: 'Фільтри', analog: 'Purflux LS933 / Mahle OC471 / Renault 152089599R' },
+      { id: 'oem_3', name: 'Шайба зливної пробки піддона', code: '110265505R', category: 'Фільтри', analog: 'Мідна прокладка 16x22 мм' },
+      { id: 'oem_4', name: 'Фільтр повітряний двигуна', code: '7711945837', category: 'Фільтри', analog: 'Value+ / Mahle LX1631 / Purflux A1230' },
+      { id: 'oem_5', name: 'Фільтр салону', code: '7711945946', category: 'Фільтри', analog: 'Вугільний або стандартний (Purflux AH259)' },
+      { id: 'oem_6', name: 'Фільтр паливний (уточнити по VIN)', code: '164009384R', category: 'Фільтри', analog: 'Purflux FCS788 / Mahle KL440/38' },
+      { id: 'oem_7', name: 'Комплект ременя ГРМ', code: '130C14613R', category: 'ГРМ / Привід', analog: 'Gates K015671XS / INA 530 0551 10' },
+      { id: 'oem_8', name: 'Комплект ременя доп. обладнання', code: '117202495R', category: 'ГРМ / Привід', analog: 'Gates K026PK1200 / INA' },
+      { id: 'oem_9', name: 'Олива в МКПП (2 л)', code: '214083', category: 'Трансмісія', analog: 'Total Traxium Gear 8 75W-80 (Elf NFX)' },
+      { id: 'oem_10', name: 'Комплект зчеплення + маховик + вижимний', code: '600 0197 00', category: 'Трансмісія', analog: 'LuK / INA (перевірено в накладній)' },
+      { id: 'oem_11', name: 'Сальник колінвала задній', code: 'EL745740', category: 'Трансмісія', analog: 'ELRING 745.740' },
+      { id: 'oem_12', name: 'Амортизатор передній (пара)', code: '543020008R', category: 'Підвіска', analog: 'KYB / Sachs (встановлено 2 шт.)' },
+      { id: 'oem_13', name: 'Пильник-відбійник переднього аморт.', code: '540500006R', category: 'Підвіска', analog: 'Sachs / KYB (2 шт.)' },
+      { id: 'oem_14', name: 'Охолоджуюча рідина (антифриз)', code: 'Glaceol RX Type D', category: 'Олива / Рідини', analog: 'Допуск Renault Type D' },
+      { id: 'oem_15', name: 'Гальмівна рідина', code: 'DOT 4', category: 'Олива / Рідини', analog: 'ATE SL.6 / Bosch ENV4 (Class 6)' },
+      { id: 'oem_16', name: 'Лампа заднього ліхтаря', code: 'P21/5W', category: 'Електрика', analog: 'Philips P21/5W (12V BAY15d)' }
+    ]
+  };
+
+  // ============================================================================
+  // 5. ГОЛОВНИЙ КОМПОНЕНТ ALPINE.JS
+  // ============================================================================
+  function trackerApp() {
+    return {
+      // Навігація та UI-стан
+      activeTab: 'dashboard',
+      moreTab: 'dpf', // 'dpf' | 'reminders' | 'oem' | 'settings'
+      theme: 'dark',
+      isOnline: navigator.onLine,
+      toast: { show: false, message: '', type: 'info', timer: null },
+
+      // Дані (синхронізуються з localStorage)
+      car: {},
+      reglament: [],
+      serviceLog: [],
+      dpfLogs: [],
+      reminders: [],
+      oemCodes: [],
+
+      // Фотоархів в пам'яті (синхронізується з IndexedDB)
+      photosByLog: {},
+      photoCount: 0,
+      lightbox: { open: false, src: '', caption: '' },
+
+      // Вкладка Дашборд: швидкий ввід пробігу
+      quickMileage: '',
+
+      // Вкладка Регламент: модалка додавання/редагування регламенту та швидке оновлення
+      regFilter: 'all', // 'all' | 'overdue' | 'soon' | 'ok'
+      regModal: { open: false, isNew: false, form: {} },
+      completeChoiceModal: { open: false, regItem: null },
+
+      // Вкладка Журнал: пошук, фільтр, форма додавання/редагування
+      logSearch: '',
+      logCategoryFilter: 'Усі',
+      logModal: { open: false, isNew: true, linkedRegId: null, form: {}, pendingPhotos: [], compressing: false },
+
+      // Вкладка Аналітика: період
+      analyticsPeriod: 'all', // 'month' | 'quarter' | 'year' | 'all' | 'custom'
+      customFrom: '',
+      customTo: '',
+
+      // Вкладка Ще: форми DPF, Нагадувань, OEM, Профілю
+      dpfForm: { date: todayIso(), mileage: '', sootGrams: '', intervalKm: '', status: 'Успішна', note: '' },
+      remForm: { title: '', date: '', category: 'Документи', note: '' },
+      oemSearch: '',
+      oemForm: { name: '', code: '', category: 'Фільтри', analog: '' },
+      carForm: {},
+
+      // Модалка бекапу JSON
+      backupModal: { open: false },
+
+      async init() {
+        this.theme = localStorage.getItem('m3_theme') || 'dark';
+        this.applyTheme();
+        this.loadState();
+        this.quickMileage = String(this.car.mileage || '');
+        this.carForm = { ...this.car };
+
+        window.addEventListener('online', () => { this.isOnline = true; });
+        window.addEventListener('offline', () => { this.isOnline = false; });
+
+        await this.reloadPhotos();
+      },
+
+      // --- Тема та сповіщення ---
+      toggleTheme() {
+        this.theme = this.theme === 'dark' ? 'light' : 'dark';
+        localStorage.setItem('m3_theme', this.theme);
+        this.applyTheme();
+        this.$nextTick(() => this.refreshActiveCharts());
+      },
+      applyTheme() {
+        const isDark = this.theme === 'dark';
+        document.documentElement.classList.toggle('dark', isDark);
+        const metaTheme = document.querySelector('meta[name="theme-color"]');
+        if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0f172a' : '#f8fafc');
+      },
+      notify(message, type = 'info') {
+        clearTimeout(this.toast.timer);
+        this.toast = {
+          show: true,
+          message,
+          type,
+          timer: setTimeout(() => { this.toast.show = false; }, 3200)
+        };
+      },
+      switchTab(tab) {
+        this.activeTab = tab;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        this.$nextTick(() => this.refreshActiveCharts());
+      },
+      switchMoreTab(sub) {
+        this.moreTab = sub;
+        this.$nextTick(() => this.refreshActiveCharts());
+      },
+
+      // --- Збереження / Завантаження localStorage ---
+      loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            this.car = { ...INITIAL_DATA.car, ...(parsed.car || {}) };
+            this.reglament = Array.isArray(parsed.reglament) ? parsed.reglament : structuredClone(INITIAL_DATA.reglament);
+            this.serviceLog = Array.isArray(parsed.serviceLog) ? parsed.serviceLog : structuredClone(INITIAL_DATA.serviceLog);
+            this.dpfLogs = Array.isArray(parsed.dpfLogs) ? parsed.dpfLogs : [];
+            this.reminders = Array.isArray(parsed.reminders) ? parsed.reminders : structuredClone(INITIAL_DATA.reminders);
+            this.oemCodes = Array.isArray(parsed.oemCodes) ? parsed.oemCodes : structuredClone(INITIAL_DATA.oemCodes);
+            return;
+          }
+        } catch (err) {
+          console.error('Помилка читання localStorage:', err);
+        }
+        this.car = structuredClone(INITIAL_DATA.car);
+        this.reglament = structuredClone(INITIAL_DATA.reglament);
+        this.serviceLog = structuredClone(INITIAL_DATA.serviceLog);
+        this.dpfLogs = structuredClone(INITIAL_DATA.dpfLogs);
+        this.reminders = structuredClone(INITIAL_DATA.reminders);
+        this.oemCodes = structuredClone(INITIAL_DATA.oemCodes);
+        this.saveState();
+      },
+      saveState() {
+        try {
+          const payload = {
+            car: this.car,
+            reglament: this.reglament,
+            serviceLog: this.serviceLog,
+            dpfLogs: this.dpfLogs,
+            reminders: this.reminders,
+            oemCodes: this.oemCodes
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        } catch (err) {
+          this.notify('Помилка збереження даних: ' + err.message, 'error');
+        }
+      },
+
+      // --- Фотоархів у IndexedDB ---
+      async reloadPhotos() {
+        try {
+          const all = await PhotoDB.getAll();
+          const map = {};
+          for (const p of all) {
+            if (!map[p.logId]) map[p.logId] = [];
+            map[p.logId].push(p);
+          }
+          this.photosByLog = map;
+          this.photoCount = all.length;
+        } catch (err) {
+          console.warn('IndexedDB unavailable:', err);
+        }
+      },
+      getPhotosForLog(logId) {
+        return this.photosByLog[logId] || [];
+      },
+      openLightbox(src, caption = '') {
+        this.lightbox = { open: true, src, caption };
+      },
+
+      // --- Форматування ---
+      formatKm(val) {
+        if (val === null || val === undefined || val === '') return '—';
+        return Number(val).toLocaleString('uk-UA');
+      },
+      formatMoney(val) {
+        return Number(val || 0).toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      },
+      formatDate(iso) {
+        return formatUaDate(iso);
+      },
+
+      // --- KPI Дашборда ---
+      get kpi() {
+        let work = 0;
+        let parts = 0;
+        for (const item of this.serviceLog) {
+          work += Number(item.workCost || 0);
+          parts += Number(item.partsCost || 0);
+        }
+        const total = work + parts;
+        const count = this.serviceLog.length;
+
+        // Середня вартість 1 км: на основі пробігу між першим платним/відомим записом або пройденого діапазону
+        const mileages = this.serviceLog.map((x) => Number(x.mileage)).filter((m) => m > 0);
+        const minKm = mileages.length ? Math.min(...mileages) : 0;
+        const paidLogs = this.serviceLog.filter((x) => (Number(x.workCost || 0) + Number(x.partsCost || 0)) > 0);
+        const paidMinKm = paidLogs.length ? Math.min(...paidLogs.map((x) => Number(x.mileage || this.car.mileage))) : minKm;
+        const spanKm = Math.max(Number(this.car.mileage || 0) - paidMinKm, 1);
+        const costPerKm = paidLogs.length && spanKm > 0 ? total / spanKm : 0;
+
+        return { work, parts, total, count, costPerKm, spanKm };
+      },
+
+      // --- Оновлення пробігу ---
+      updateMileage() {
+        const nextKm = Number(String(this.quickMileage).replace(/\s+/g, ''));
+        if (!Number.isFinite(nextKm) || nextKm <= 0) {
+          this.notify('Вкажи коректний пробіг (число > 0)', 'error');
+          return;
+        }
+        if (nextKm < Number(this.car.mileage || 0)) {
+          if (!confirm(`Новий пробіг (${this.formatKm(nextKm)} км) менший за поточний (${this.formatKm(this.car.mileage)} км). Все одно оновити?`)) {
+            return;
+          }
+        }
+        this.car.mileage = Math.round(nextKm);
+        this.car.mileageUpdatedAt = todayIso();
+        this.quickMileage = String(this.car.mileage);
+        this.carForm.mileage = this.car.mileage;
+        this.saveState();
+        this.notify(`Пробіг оновлено: ${this.formatKm(this.car.mileage)} км`, 'success');
+      },
+
+      // --- Логіка подвійного тригера Регламенту ---
+      evaluateRegItem(item) {
+        const curKm = Number(this.car.mileage || 0);
+        const intKm = Number(item.intervalKm || 0);
+        const intMonths = Number(item.intervalMonths || 0);
+        const hasKm = item.lastKm !== null && item.lastKm !== '' && Number.isFinite(Number(item.lastKm));
+        const hasDate = Boolean(item.lastDate && parseLocalDate(item.lastDate));
+
+        if (!hasKm && !hasDate) {
+          return {
+            ...item,
+            nextKm: null,
+            kmLeft: null,
+            nextDateIso: '',
+            daysLeft: null,
+            status: 'unknown',
+            statusLabel: 'Уточнити',
+            triggerReason: 'Не вказано дату/пробіг'
+          };
+        }
+
+        const nextKm = hasKm && intKm > 0 ? Number(item.lastKm) + intKm : null;
+        const kmLeft = nextKm !== null ? nextKm - curKm : null;
+        const nextDateObj = hasDate && intMonths > 0 ? addMonthsToIso(item.lastDate, intMonths) : null;
+        const nextDateIso = nextDateObj ? toIsoDate(nextDateObj) : '';
+        const daysLeft = nextDateObj ? daysDiffFromToday(nextDateObj) : null;
+
+        let status = 'ok';
+        let statusLabel = 'OK';
+        let triggerReason = '';
+
+        const overdueKm = kmLeft !== null && kmLeft <= 0;
+        const overdueDays = daysLeft !== null && daysLeft <= 0;
+        const soonKm = kmLeft !== null && kmLeft <= 1000;
+        const soonDays = daysLeft !== null && daysLeft <= 30;
+
+        if (overdueKm || overdueDays) {
+          status = 'overdue';
+          statusLabel = 'Прострочено';
+          triggerReason = overdueKm && overdueDays ? 'По пробігу і часу' : (overdueKm ? 'По пробігу' : 'По часу');
+        } else if (soonKm || soonDays) {
+          status = 'soon';
+          statusLabel = 'Скоро';
+          triggerReason = soonKm && soonDays ? 'По пробігу і часу' : (soonKm ? 'По пробігу' : 'По часу');
+        }
+
+        return {
+          ...item,
+          nextKm,
+          kmLeft,
+          nextDateIso,
+          daysLeft,
+          status,
+          statusLabel,
+          triggerReason
+        };
+      },
+
+      get evaluatedReglament() {
+        const order = { overdue: 0, soon: 1, unknown: 2, ok: 3 };
+        return this.reglament
+          .map((item) => this.evaluateRegItem(item))
+          .sort((a, b) => {
+            if (order[a.status] !== order[b.status]) return order[a.status] - order[b.status];
+            const aKm = a.kmLeft ?? 999999;
+            const bKm = b.kmLeft ?? 999999;
+            return aKm - bKm;
+          });
+      },
+      get filteredReglament() {
+        if (this.regFilter === 'all') return this.evaluatedReglament;
+        return this.evaluatedReglament.filter((r) => r.status === this.regFilter);
+      },
+      get urgentCount() {
+        return this.evaluatedReglament.filter((r) => r.status === 'overdue' || r.status === 'soon').length;
+      },
+
+      // --- Дії з Регламентом ---
+      openCompleteReg(regItem) {
+        this.completeChoiceModal = { open: true, regItem };
+      },
+      quickResetRegOnly() {
+        const target = this.completeChoiceModal.regItem;
+        if (!target) return;
+        const idx = this.reglament.findIndex((r) => r.id === target.id);
+        if (idx !== -1) {
+          this.reglament[idx].lastKm = Number(this.car.mileage);
+          this.reglament[idx].lastDate = todayIso();
+          this.saveState();
+          this.notify(`Оновлено регламент: ${target.name}`, 'success');
+        }
+        this.completeChoiceModal.open = false;
+      },
+      proceedToLogFromReg() {
+        const target = this.completeChoiceModal.regItem;
+        this.completeChoiceModal.open = false;
+        if (!target) return;
+        this.openLogModal(null, target);
+      },
+      openRegModal(item = null) {
+        if (item) {
+          this.regModal = { open: true, isNew: false, form: { ...item } };
+        } else {
+          this.regModal = {
+            open: true,
+            isNew: true,
+            form: {
+              id: 'REG_' + Date.now(),
+              name: '',
+              category: 'ТО',
+              intervalKm: 10000,
+              intervalMonths: 12,
+              lastKm: this.car.mileage,
+              lastDate: todayIso(),
+              oem: '',
+              note: ''
+            }
+          };
+        }
+      },
+      saveRegModal() {
+        const f = this.regModal.form;
+        if (!f.name || !f.name.trim()) {
+          this.notify('Вкажи назву регламентної роботи', 'error');
+          return;
+        }
+        const cleaned = {
+          ...f,
+          name: f.name.trim(),
+          intervalKm: Number(f.intervalKm || 0),
+          intervalMonths: Number(f.intervalMonths || 0),
+          lastKm: f.lastKm === '' || f.lastKm === null ? null : Number(f.lastKm),
+          lastDate: f.lastDate || ''
+        };
+        if (this.regModal.isNew) {
+          this.reglament.push(cleaned);
+        } else {
+          const idx = this.reglament.findIndex((r) => r.id === cleaned.id);
+          if (idx !== -1) this.reglament[idx] = cleaned;
+        }
+        this.saveState();
+        this.regModal.open = false;
+        this.notify('Регламент збережено', 'success');
+      },
+      deleteRegItem(id) {
+        if (!confirm('Видалити цю позицію з регламенту?')) return;
+        this.reglament = this.reglament.filter((r) => r.id !== id);
+        this.saveState();
+        this.regModal.open = false;
+        this.notify('Позицію видалено', 'info');
+      },
+
+      // --- Журнал обслуговування + Фото ---
+      get sortedFilteredLogs() {
+        const q = this.logSearch.trim().toLowerCase();
+        const cat = this.logCategoryFilter;
+        return [...this.serviceLog]
+          .filter((item) => {
+            if (cat !== 'Усі' && item.category !== cat) return false;
+            if (!q) return true;
+            const hay = `${item.date} ${item.category} ${item.service} ${item.docNumber} ${item.description} ${item.comment}`.toLowerCase();
+            return hay.includes(q);
+          })
+          .sort((a, b) => {
+            if (b.date !== a.date) return b.date.localeCompare(a.date);
+            return Number(b.mileage || 0) - Number(a.mileage || 0);
+          });
+      },
+      openLogModal(existing = null, linkedReg = null) {
+        if (existing) {
+          this.logModal = {
+            open: true,
+            isNew: false,
+            linkedRegId: null,
+            form: { ...existing },
+            pendingPhotos: [],
+            compressing: false
+          };
+        } else {
+          this.logModal = {
+            open: true,
+            isNew: true,
+            linkedRegId: linkedReg ? linkedReg.id : null,
+            form: {
+              id: 'log_' + Date.now(),
+              date: todayIso(),
+              mileage: this.car.mileage,
+              category: linkedReg ? linkedReg.category : 'ТО',
+              service: '',
+              docNumber: '',
+              description: linkedReg ? `Заміна: ${linkedReg.name}${linkedReg.oem ? ' (' + linkedReg.oem + ')' : ''}` : '',
+              workCost: 0,
+              partsCost: 0,
+              comment: ''
+            },
+            pendingPhotos: [],
+            compressing: false
+          };
+        }
+      },
+      async handlePhotoUpload(event) {
+        const files = Array.from(event.target.files || []);
+        if (!files.length) return;
+        this.logModal.compressing = true;
+        try {
+          for (const file of files) {
+            const compressed = await compressImageToJpeg(file, 1200, 0.7);
+            this.logModal.pendingPhotos.push({
+              id: 'ph_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+              logId: this.logModal.form.id,
+              name: file.name,
+              mime: 'image/jpeg',
+              dataUrl: compressed.dataUrl,
+              sizeBytes: compressed.sizeBytes,
+              createdAt: new Date().toISOString()
+            });
+          }
+          this.notify(`Стиснуто фото: ${files.length}`, 'success');
+        } catch (err) {
+          this.notify('Помилка обробки фото: ' + err.message, 'error');
+        } finally {
+          this.logModal.compressing = false;
+          event.target.value = '';
+        }
+      },
+      removePendingPhoto(id) {
+        this.logModal.pendingPhotos = this.logModal.pendingPhotos.filter((p) => p.id !== id);
+      },
+      async deleteSavedPhoto(photoId) {
+        if (!confirm('Видалити це фото чеку?')) return;
+        await PhotoDB.delete(photoId);
+        await this.reloadPhotos();
+        this.notify('Фото видалено', 'info');
+      },
+      async saveLogModal() {
+        const f = this.logModal.form;
+        if (!f.date || !f.description.trim()) {
+          this.notify('Заповни дату та опис робіт', 'error');
+          return;
+        }
+        const entry = {
+          id: f.id,
+          date: f.date,
+          mileage: Number(f.mileage || 0),
+          category: f.category || 'Інше',
+          service: (f.service || '').trim(),
+          docNumber: (f.docNumber || '').trim() || '—',
+          description: f.description.trim(),
+          workCost: Number(f.workCost || 0),
+          partsCost: Number(f.partsCost || 0),
+          comment: (f.comment || '').trim()
+        };
+
+        if (this.logModal.isNew) {
+          this.serviceLog.push(entry);
+        } else {
+          const idx = this.serviceLog.findIndex((x) => x.id === entry.id);
+          if (idx !== -1) this.serviceLog[idx] = entry;
+        }
+
+        // Якщо пробіг у новому записі більший за поточний — оновлюємо авто
+        if (entry.mileage > Number(this.car.mileage || 0)) {
+          this.car.mileage = entry.mileage;
+          this.car.mileageUpdatedAt = entry.date;
+          this.quickMileage = String(entry.mileage);
+        }
+
+        // Якщо запис створено з кнопки «Виконано» в Регламенті — оновлюємо регламент
+        if (this.logModal.linkedRegId) {
+          const regIdx = this.reglament.findIndex((r) => r.id === this.logModal.linkedRegId);
+          if (regIdx !== -1) {
+            this.reglament[regIdx].lastKm = entry.mileage;
+            this.reglament[regIdx].lastDate = entry.date;
+          }
+        }
+
+        // Зберігаємо нові фото в IndexedDB
+        for (const p of this.logModal.pendingPhotos) {
+          p.logId = entry.id;
+          await PhotoDB.put(p);
+        }
+        await this.reloadPhotos();
+
+        this.saveState();
+        this.logModal.open = false;
+        this.notify('Запис у журналі збережено', 'success');
+        this.$nextTick(() => this.refreshActiveCharts());
+      },
+      async deleteLogEntry(id) {
+        if (!confirm('Видалити цей запис і прикріплені фото?')) return;
+        this.serviceLog = this.serviceLog.filter((x) => x.id !== id);
+        await PhotoDB.deleteByLogId(id);
+        await this.reloadPhotos();
+        this.saveState();
+        this.logModal.open = false;
+        this.notify('Запис видалено', 'info');
+        this.$nextTick(() => this.refreshActiveCharts());
+      },
+
+      // --- Аналітика витрат (фільтрація та Chart.js) ---
+      get analyticsLogs() {
+        const now = new Date();
+        let fromDate = null;
+        let toDate = null;
+
+        if (this.analyticsPeriod === 'month') {
+          fromDate = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate());
+        } else if (this.analyticsPeriod === 'quarter') {
+          fromDate = new Date(now.getFullYear(), now.getMonth() - 3, now.getDate());
+        } else if (this.analyticsPeriod === 'year') {
+          fromDate = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate());
+        } else if (this.analyticsPeriod === 'custom') {
+          fromDate = parseLocalDate(this.customFrom);
+          toDate = parseLocalDate(this.customTo);
+        }
+
+        return [...this.serviceLog]
+          .filter((item) => {
+            const dt = parseLocalDate(item.date);
+            if (!dt) return false;
+            if (fromDate && dt < fromDate) return false;
+            if (toDate && dt > toDate) return false;
+            return true;
+          })
+          .sort((a, b) => a.date.localeCompare(b.date));
+      },
+      get analyticsSummary() {
+        const byMonth = {};
+        const byCategory = {};
+        let work = 0;
+        let parts = 0;
+
+        for (const row of this.analyticsLogs) {
+          const w = Number(row.workCost || 0);
+          const p = Number(row.partsCost || 0);
+          const t = w + p;
+          if (t === 0) continue; // ненульові витрати для графіка, як у Expenses
+          work += w;
+          parts += p;
+
+          const ym = (row.date || '').slice(0, 7) || 'Інше';
+          if (!byMonth[ym]) byMonth[ym] = { period: ym, work: 0, parts: 0, total: 0, cumulative: 0 };
+          byMonth[ym].work += w;
+          byMonth[ym].parts += p;
+          byMonth[ym].total += t;
+
+          const cat = row.category || 'Інше';
+          byCategory[cat] = (byCategory[cat] || 0) + t;
+        }
+
+        const periods = Object.values(byMonth).sort((a, b) => a.period.localeCompare(b.period));
+        let running = 0;
+        for (const p of periods) {
+          running += p.total;
+          p.cumulative = running;
+        }
+
+        const total = work + parts;
+        const categories = Object.entries(byCategory)
+          .map(([name, amount]) => ({ name, amount, share: total > 0 ? (amount / total) * 100 : 0 }))
+          .sort((a, b) => b.amount - a.amount);
+
+        return { periods, categories, work, parts, total };
+      },
+
+      // --- DPF, Нагадування, OEM, Налаштування авто ---
+      get sortedDpfLogs() {
+        return [...this.dpfLogs].sort((a, b) => b.date.localeCompare(a.date));
+      },
+      get dpfAvgInterval() {
+        const vals = this.dpfLogs.map((d) => Number(d.intervalKm || 0)).filter((v) => v > 0);
+        if (!vals.length) return 0;
+        return Math.round(vals.reduce((s, v) => s + v, 0) / vals.length);
+      },
+      addDpfLog() {
+        if (!this.dpfForm.date || !this.dpfForm.mileage) {
+          this.notify('Вкажи дату та пробіг регенерації DPF', 'error');
+          return;
+        }
+        let interval = Number(this.dpfForm.intervalKm || 0);
+        if (!interval && this.sortedDpfLogs.length) {
+          const prevKm = Number(this.sortedDpfLogs[0].mileage || 0);
+          const curKm = Number(this.dpfForm.mileage || 0);
+          if (curKm > prevKm) interval = curKm - prevKm;
+        }
+        this.dpfLogs.push({
+          id: 'dpf_' + Date.now(),
+          date: this.dpfForm.date,
+          mileage: Number(this.dpfForm.mileage),
+          sootGrams: Number(this.dpfForm.sootGrams || 0),
+          intervalKm: interval,
+          status: this.dpfForm.status || 'Успішна',
+          note: (this.dpfForm.note || '').trim()
+        });
+        this.saveState();
+        this.dpfForm = { date: todayIso(), mileage: this.car.mileage, sootGrams: '', intervalKm: '', status: 'Успішна', note: '' };
+        this.notify('Запис DPF додано', 'success');
+        this.$nextTick(() => this.renderDpfChart());
+      },
+      deleteDpfLog(id) {
+        this.dpfLogs = this.dpfLogs.filter((d) => d.id !== id);
+        this.saveState();
+        this.$nextTick(() => this.renderDpfChart());
+      },
+
+      get evaluatedReminders() {
+        return [...this.reminders]
+          .map((r) => {
+            const dt = parseLocalDate(r.date);
+            const daysLeft = dt ? daysDiffFromToday(dt) : null;
+            let level = 'ok';
+            if (daysLeft !== null) {
+              if (daysLeft <= 0) level = 'overdue';
+              else if (daysLeft <= 14) level = 'critical';
+              else if (daysLeft <= 30) level = 'soon';
+            }
+            return { ...r, daysLeft, level };
+          })
+          .sort((a, b) => (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999));
+      },
+      get reminderUrgentCount() {
+        return this.evaluatedReminders.filter((r) => r.level !== 'ok').length;
+      },
+      get dashboardAlerts() {
+        const regAlerts = this.evaluatedReglament
+          .filter((r) => r.status === 'overdue' || r.status === 'soon' || r.status === 'unknown')
+          .map((r) => ({
+            uid: 'reg_' + r.id,
+            source: 'Регламент',
+            title: r.name,
+            level: r.status === 'overdue' ? 'red' : 'amber',
+            detail: r.status === 'unknown'
+              ? 'Уточніть дату/пробіг'
+              : `${r.kmLeft !== null ? (r.kmLeft <= 0 ? 'Простр. ' + this.formatKm(Math.abs(r.kmLeft)) + ' км' : 'Ще ' + this.formatKm(r.kmLeft) + ' км') : ''}${r.kmLeft !== null && r.daysLeft !== null ? ' / ' : ''}${r.daysLeft !== null ? (r.daysLeft <= 0 ? 'Простр. ' + Math.abs(r.daysLeft) + ' дн.' : 'Ще ' + r.daysLeft + ' дн.') : ''}`,
+            actionTab: 'reglament'
+          }));
+
+        const remAlerts = this.evaluatedReminders
+          .filter((r) => r.level !== 'ok')
+          .map((r) => ({
+            uid: 'rem_' + r.id,
+            source: r.category,
+            title: r.title,
+            level: r.level === 'overdue' || r.level === 'critical' ? 'red' : 'amber',
+            detail: r.daysLeft <= 0
+              ? `Прострочено на ${Math.abs(r.daysLeft)} дн. (${this.formatDate(r.date)})`
+              : `Залишилось ${r.daysLeft} дн. (${this.formatDate(r.date)})`,
+            actionTab: 'more_reminders'
+          }));
+
+        return [...regAlerts, ...remAlerts];
+      },
+      addReminder() {
+        if (!this.remForm.title.trim() || !this.remForm.date) {
+          this.notify('Вкажи назву та дату нагадування', 'error');
+          return;
+        }
+        this.reminders.push({
+          id: 'rem_' + Date.now(),
+          title: this.remForm.title.trim(),
+          date: this.remForm.date,
+          category: this.remForm.category || 'Інше',
+          note: (this.remForm.note || '').trim()
+        });
+        this.saveState();
+        this.remForm = { title: '', date: '', category: 'Документи', note: '' };
+        this.notify('Нагадування додано', 'success');
+      },
+      deleteReminder(id) {
+        this.reminders = this.reminders.filter((r) => r.id !== id);
+        this.saveState();
+      },
+
+      get filteredOemCodes() {
+        const q = this.oemSearch.trim().toLowerCase();
+        if (!q) return this.oemCodes;
+        return this.oemCodes.filter((o) => `${o.name} ${o.code} ${o.category} ${o.analog}`.toLowerCase().includes(q));
+      },
+      async copyCode(code) {
+        try {
+          await navigator.clipboard.writeText(code);
+          this.notify(`Скопійовано: ${code}`, 'success');
+        } catch {
+          this.notify(`Код: ${code}`, 'info');
+        }
+      },
+      addOemCode() {
+        if (!this.oemForm.name.trim() || !this.oemForm.code.trim()) {
+          this.notify('Вкажи назву деталі та OEM-код', 'error');
+          return;
+        }
+        this.oemCodes.unshift({
+          id: 'oem_' + Date.now(),
+          name: this.oemForm.name.trim(),
+          code: this.oemForm.code.trim(),
+          category: this.oemForm.category || 'Інше',
+          analog: (this.oemForm.analog || '').trim()
+        });
+        this.saveState();
+        this.oemForm = { name: '', code: '', category: 'Фільтри', analog: '' };
+        this.notify('OEM-код додано', 'success');
+      },
+      deleteOemCode(id) {
+        this.oemCodes = this.oemCodes.filter((o) => o.id !== id);
+        this.saveState();
+      },
+
+      saveCarProfile() {
+        this.car = {
+          ...this.car,
+          brandModel: (this.carForm.brandModel || '').trim() || INITIAL_DATA.car.brandModel,
+          year: Number(this.carForm.year || 2013),
+          engine: (this.carForm.engine || '').trim(),
+          plate: (this.carForm.plate || '').trim().toUpperCase() || 'XX0000XX',
+          vin: (this.carForm.vin || '').trim().toUpperCase() || 'VF1XXXXXXXXXXXXXX'
+        };
+        this.saveState();
+        this.notify('Профіль авто збережено локально', 'success');
+      },
+
+      // --- Графіки Chart.js ---
+      refreshActiveCharts() {
+        if (this.activeTab === 'analytics') {
+          this.renderAnalyticsCharts();
+        } else if (this.activeTab === 'more' && this.moreTab === 'dpf') {
+          this.renderDpfChart();
+        }
+      },
+      _destroyChart(key) {
+        if (chartInstances[key]) {
+          chartInstances[key].destroy();
+          delete chartInstances[key];
+        }
+      },
+      renderAnalyticsCharts() {
+        if (typeof Chart === 'undefined') return;
+        const isDark = this.theme === 'dark';
+        const textColor = isDark ? '#cbd5e1' : '#334155';
+        const gridColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
+        const summary = this.analyticsSummary;
+
+        // 1. Витрати по періодах + накопичення
+        const ctxCum = document.getElementById('chartCumulative');
+        if (ctxCum) {
+          this._destroyChart('cumulative');
+          chartInstances.cumulative = new Chart(ctxCum, {
+            data: {
+              labels: summary.periods.map((p) => p.period),
+              datasets: [
+                {
+                  type: 'bar',
+                  label: 'За період (грн)',
+                  data: summary.periods.map((p) => p.total),
+                  backgroundColor: 'rgba(56, 189, 248, 0.7)',
+                  borderRadius: 6,
+                  order: 2
+                },
+                {
+                  type: 'line',
+                  label: 'З накопиченням (грн)',
+                  data: summary.periods.map((p) => p.cumulative),
+                  borderColor: '#f59e0b',
+                  backgroundColor: 'rgba(245, 158, 11, 0.15)',
+                  tension: 0.25,
+                  fill: false,
+                  borderWidth: 2.5,
+                  pointRadius: 4,
+                  order: 1
+                }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { labels: { color: textColor, boxWidth: 12, font: { size: 11 } } } },
+              scales: {
+                x: { ticks: { color: textColor, font: { size: 10 } }, grid: { color: gridColor } },
+                y: { ticks: { color: textColor, font: { size: 10 } }, grid: { color: gridColor } }
+              }
+            }
+          });
+        }
+
+        // 2. Розподіл за категоріями
+        const ctxCat = document.getElementById('chartCategories');
+        if (ctxCat) {
+          this._destroyChart('categories');
+          chartInstances.categories = new Chart(ctxCat, {
+            type: 'doughnut',
+            data: {
+              labels: summary.categories.map((c) => c.name),
+              datasets: [{
+                data: summary.categories.map((c) => c.amount),
+                backgroundColor: ['#38bdf8', '#f59e0b', '#10b981', '#a855f7', '#f43f5e', '#64748b'],
+                borderWidth: 0
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              cutout: '62%',
+              plugins: { legend: { position: 'bottom', labels: { color: textColor, boxWidth: 12, font: { size: 11 } } } }
+            }
+          });
+        }
+
+        // 3. Робота / Запчастини
+        const ctxPL = document.getElementById('chartPartsLabor');
+        if (ctxPL) {
+          this._destroyChart('partsLabor');
+          chartInstances.partsLabor = new Chart(ctxPL, {
+            type: 'doughnut',
+            data: {
+              labels: ['Запчастини', 'Робота'],
+              datasets: [{
+                data: [summary.parts, summary.work],
+                backgroundColor: ['#38bdf8', '#f59e0b'],
+                borderWidth: 0
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              cutout: '62%',
+              plugins: { legend: { position: 'bottom', labels: { color: textColor, boxWidth: 12, font: { size: 11 } } } }
+            }
+          });
+        }
+      },
+      renderDpfChart() {
+        if (typeof Chart === 'undefined') return;
+        const ctx = document.getElementById('chartDpf');
+        if (!ctx) return;
+        this._destroyChart('dpf');
+        const logs = [...this.dpfLogs].sort((a, b) => a.date.localeCompare(b.date));
+        const isDark = this.theme === 'dark';
+        const textColor = isDark ? '#cbd5e1' : '#334155';
+        const gridColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
+
+        chartInstances.dpf = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: logs.map((d) => `${this.formatDate(d.date)} (${this.formatKm(d.mileage)})`),
+            datasets: [{
+              label: 'Сажа перед регенерацією (г)',
+              data: logs.map((d) => Number(d.sootGrams || 0)),
+              borderColor: '#10b981',
+              backgroundColor: 'rgba(16, 185, 129, 0.15)',
+              fill: true,
+              tension: 0.25,
+              pointRadius: 4
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: textColor, font: { size: 11 } } } },
+            scales: {
+              x: { ticks: { color: textColor, font: { size: 10 } }, grid: { color: gridColor } },
+              y: { beginAtZero: true, ticks: { color: textColor, font: { size: 10 } }, grid: { color: gridColor } }
+            }
+          }
+        });
+      },
+
+      // --- Експорт та Імпорт (JSON з фото / без фото, XLSX, CSV UTF-8 BOM) ---
+      async exportJson(includePhotos = true) {
+        const payload = {
+          app: 'Megane3_Tracker',
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          data: {
+            car: this.car,
+            reglament: this.reglament,
+            serviceLog: this.serviceLog,
+            dpfLogs: this.dpfLogs,
+            reminders: this.reminders,
+            oemCodes: this.oemCodes
+          },
+          photos: includePhotos ? await PhotoDB.getAll() : []
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+        this._downloadBlob(blob, `megane3_backup_${todayIso()}${includePhotos ? '_with_photos' : ''}.json`);
+        this.backupModal.open = false;
+        this.notify('JSON-бекап завантажено', 'success');
+      },
+      exportCsv() {
+        const headers = ['Дата', 'Пробіг (км)', 'Категорія', 'Сервіс / Постачальник', '№ Документа', 'Опис робіт', 'Робота (грн)', 'Запчастини (грн)', 'Всього (грн)', 'Коментар'];
+        const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const rows = this.sortedFilteredLogs.map((r) => [
+          this.formatDate(r.date),
+          r.mileage,
+          r.category,
+          r.service,
+          r.docNumber,
+          r.description,
+          Number(r.workCost || 0).toFixed(2),
+          Number(r.partsCost || 0).toFixed(2),
+          (Number(r.workCost || 0) + Number(r.partsCost || 0)).toFixed(2),
+          r.comment
+        ].map(esc).join(','));
+
+        // Обов'язковий UTF-8 BOM для коректної кирилиці в Excel
+        const csvContent = '\uFEFF' + [headers.map(esc).join(','), ...rows].join('\r\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
+        this._downloadBlob(blob, `megane3_service_log_${todayIso()}.csv`);
+        this.notify('CSV (UTF-8 BOM) експортовано', 'success');
+      },
+      exportXlsx() {
+        if (typeof XLSX === 'undefined') {
+          this.notify('Бібліотека XLSX ще не завантажена', 'error');
+          return;
+        }
+        const wb = XLSX.utils.book_new();
+
+        const carSheet = XLSX.utils.json_to_sheet([
+          { Параметр: 'Марка та модель', Значення: this.car.brandModel },
+          { Параметр: 'Рік випуску', Значення: this.car.year },
+          { Параметр: 'Двигун', Значення: this.car.engine },
+          { Параметр: 'Держномер', Значення: this.car.plate },
+          { Параметр: 'VIN', Значення: this.car.vin },
+          { Параметр: 'Поточний пробіг (км)', Значення: this.car.mileage },
+          { Параметр: 'Дата оновлення пробігу', Значення: this.formatDate(this.car.mileageUpdatedAt) }
+        ]);
+        XLSX.utils.book_append_sheet(wb, carSheet, 'Car_State');
+
+        const regSheet = XLSX.utils.json_to_sheet(this.evaluatedReglament.map((r) => ({
+          ID: r.id,
+          'Найменування роботи': r.name,
+          Категорія: r.category,
+          'Інтервал (км)': r.intervalKm,
+          'Інтервал (міс.)': r.intervalMonths,
+          'Остання заміна (км)': r.lastKm ?? '',
+          'Остання заміна (дата)': this.formatDate(r.lastDate),
+          'Наступна заміна (км)': r.nextKm ?? '',
+          'Залишок (км)': r.kmLeft ?? '',
+          'Залишок (днів)': r.daysLeft ?? '',
+          Статус: r.statusLabel,
+          'OEM-артикул': r.oem,
+          Примітка: r.note
+        })));
+        XLSX.utils.book_append_sheet(wb, regSheet, 'Reglament');
+
+        const logSheet = XLSX.utils.json_to_sheet(this.sortedFilteredLogs.map((l) => ({
+          Дата: this.formatDate(l.date),
+          'Пробіг (км)': l.mileage,
+          Категорія: l.category,
+          'Сервіс / Постачальник': l.service,
+          '№ Документа': l.docNumber,
+          'Опис робіт та матеріалів': l.description,
+          'Робота (грн)': Number(l.workCost || 0),
+          'Запчастини (грн)': Number(l.partsCost || 0),
+          'Всього (грн)': Number(l.workCost || 0) + Number(l.partsCost || 0),
+          Коментар: l.comment
+        })));
+        XLSX.utils.book_append_sheet(wb, logSheet, 'Service_Log');
+
+        const expSheet = XLSX.utils.json_to_sheet(this.analyticsSummary.periods.map((p) => ({
+          Період: p.period,
+          'Робота (грн)': p.work,
+          'Запчастини (грн)': p.parts,
+          'Всього (грн)': p.total,
+          'З накопиченням (грн)': p.cumulative
+        })));
+        XLSX.utils.book_append_sheet(wb, expSheet, 'Expenses');
+
+        XLSX.writeFile(wb, `Renault_Megane3_Tracker_${todayIso()}.xlsx`);
+        this.notify('XLSX файл сформовано', 'success');
+      },
+      async handleImportFile(event) {
+        const file = event.target.files && event.target.files[0];
+        if (!file) return;
+        const name = file.name.toLowerCase();
+
+        try {
+          if (name.endsWith('.json')) {
+            const text = await file.text();
+            const parsed = JSON.parse(text);
+            const d = parsed.data || parsed;
+            if (!d.car || !Array.isArray(d.serviceLog)) {
+              throw new Error('Некоректний формат JSON-бекапу');
+            }
+            this.car = { ...INITIAL_DATA.car, ...d.car };
+            this.reglament = Array.isArray(d.reglament) ? d.reglament : this.reglament;
+            this.serviceLog = d.serviceLog;
+            this.dpfLogs = Array.isArray(d.dpfLogs) ? d.dpfLogs : [];
+            this.reminders = Array.isArray(d.reminders) ? d.reminders : [];
+            this.oemCodes = Array.isArray(d.oemCodes) ? d.oemCodes : this.oemCodes;
+            this.saveState();
+            this.carForm = { ...this.car };
+            this.quickMileage = String(this.car.mileage);
+
+            if (Array.isArray(parsed.photos) && parsed.photos.length) {
+              await PhotoDB.clear();
+              for (const ph of parsed.photos) {
+                await PhotoDB.put(ph);
+              }
+            }
+            await this.reloadPhotos();
+            this.notify('Дані та фото з JSON відновлено', 'success');
+          } else if (name.endsWith('.xlsx') || name.endsWith('.xls')) {
+            if (typeof XLSX === 'undefined') throw new Error('Бібліотека XLSX недоступна');
+            const buf = await file.arrayBuffer();
+            const wb = XLSX.read(buf, { type: 'array' });
+
+            if (wb.Sheets['Service_Log']) {
+              const rows = XLSX.utils.sheet_to_json(wb.Sheets['Service_Log']);
+              const importedLogs = rows
+                .filter((r) => r['Дата'] && r['Опис робіт та матеріалів'])
+                .map((r, idx) => ({
+                  id: 'imp_' + Date.now() + '_' + idx,
+                  date: uaDateToIso(r['Дата']) || todayIso(),
+                  mileage: Number(String(r['Пробіг (км)'] || 0).replace(/\s+/g, '')),
+                  category: r['Категорія'] || 'ТО',
+                  service: r['Сервіс / Постачальник'] || '',
+                  docNumber: r['№ Документа'] || '—',
+                  description: r['Опис робіт та матеріалів'] || '',
+                  workCost: Number(r['Робота (грн)'] || 0),
+                  partsCost: Number(r['Запчастини (грн)'] || 0),
+                  comment: r['Коментар'] || ''
+                }));
+              if (importedLogs.length) this.serviceLog = importedLogs;
+            }
+            this.saveState();
+            this.notify('Журнал з XLSX імпортовано', 'success');
+          } else {
+            throw new Error('Підтримуються лише файли .json або .xlsx');
+          }
+        } catch (err) {
+          this.notify('Помилка імпорту: ' + err.message, 'error');
+        } finally {
+          event.target.value = '';
+          this.$nextTick(() => this.refreshActiveCharts());
+        }
+      },
+      async resetAllData() {
+        if (!confirm('Скинути всі зміни, повернути початкову базу з Excel і очистити фотоархів?')) return;
+        localStorage.removeItem(STORAGE_KEY);
+        await PhotoDB.clear();
+        this.loadState();
+        await this.reloadPhotos();
+        this.quickMileage = String(this.car.mileage);
+        this.carForm = { ...this.car };
+        this.notify('Базу скинуто до початкового стану', 'info');
+        this.$nextTick(() => this.refreshActiveCharts());
+      },
+      _downloadBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    };
+  }
+</script>
+</body>
+</html>

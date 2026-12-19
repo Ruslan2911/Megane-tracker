@@ -1,0 +1,28 @@
+{
+  "id": "./",
+  "name": "Megane III 1.5 dCi — Трекер ТО",
+  "short_name": "Megane III ТО",
+  "description": "Офлайн-трекер обслуговування, регламенту, витрат, фотоархіву чеків та DPF для Renault Megane III 1.5 dCi (K9K)",
+  "lang": "uk",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0b1120",
+  "theme_color": "#0f172a",
+  "categories": ["utilities", "productivity", "auto"],
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20512%20512'%3E%3Crect%20width='512'%20height='512'%20rx='112'%20fill='%230f172a'/%3E%3Ccircle%20cx='256'%20cy='256'%20r='178'%20fill='none'%20stroke='%231e293b'%20stroke-width='26'/%3E%3Cpath%20d='M112%20346%20A172%20172%200%201%201%20378%20134'%20fill='none'%20stroke='%2338bdf8'%20stroke-width='24'%20stroke-linecap='round'/%3E%3Cpath%20d='M378%20134%20A172%20172%200%200%201%20400%20346'%20fill='none'%20stroke='%23f59e0b'%20stroke-width='24'%20stroke-linecap='round'/%3E%3Cpath%20d='M256%20256%20L346%20174'%20stroke='%23f59e0b'%20stroke-width='14'%20stroke-linecap='round'/%3E%3Ccircle%20cx='256'%20cy='256'%20r='20'%20fill='%23f8fafc'/%3E%3Ctext%20x='256'%20y='376'%20text-anchor='middle'%20font-family='sans-serif'%20font-weight='800'%20font-size='68'%20fill='%23f8fafc'%3EM3%3C/text%3E%3Ctext%20x='256'%20y='422'%20text-anchor='middle'%20font-family='sans-serif'%20font-weight='700'%20font-size='30'%20fill='%2338bdf8'%3E1.5%20dCi%3C/text%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20512%20512'%3E%3Crect%20width='512'%20height='512'%20fill='%230f172a'/%3E%3Ccircle%20cx='256'%20cy='256'%20r='144'%20fill='none'%20stroke='%231e293b'%20stroke-width='22'/%3E%3Cpath%20d='M138%20328%20A140%20140%200%201%201%20356%20156'%20fill='none'%20stroke='%2338bdf8'%20stroke-width='20'%20stroke-linecap='round'/%3E%3Cpath%20d='M356%20156%20A140%20140%200%200%201%20374%20328'%20fill='none'%20stroke='%23f59e0b'%20stroke-width='20'%20stroke-linecap='round'/%3E%3Cpath%20d='M256%20256%20L328%20190'%20stroke='%23f59e0b'%20stroke-width='12'%20stroke-linecap='round'/%3E%3Ccircle%20cx='256'%20cy='256'%20r='16'%20fill='%23f8fafc'/%3E%3Ctext%20x='256'%20y='352'%20text-anchor='middle'%20font-family='sans-serif'%20font-weight='800'%20font-size='54'%20fill='%23f8fafc'%3EM3%3C/text%3E%3Ctext%20x='256'%20y='390'%20text-anchor='middle'%20font-family='sans-serif'%20font-weight='700'%20font-size='24'%20fill='%2338bdf8'%3E1.5%20dCi%3C/text%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
